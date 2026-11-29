@@ -73,6 +73,26 @@ Partial sets can be practised with a notice; failed sets show the reason
 (`daily_budget`, `set_call_limit`, `llm_unavailable`,
 `slot_retries_exhausted`, `interrupted`, `internal_error`) in Spanish.
 
+**Amendment 2026-11-29 (T074, RCA-010; PO requirement).** A student never
+receives fewer questions than they selected. A new practice ends
+`complete` (exactly the selected number of validated questions, bank and
+generated together) or `failed`; it never ends `partial`. This covers every
+cause: a slot that keeps failing validation, the daily budget, the set call
+limit, an unavailable or rate-limited provider, and unexpected errors,
+whether or not the practice started with bank questions.
+
+- A failed practice exposes no question and refuses answers and reports.
+  Bank items chosen for it stay stored for audit but are never shown and
+  don't count as seen; generation records are kept.
+- The failure message is "No se pudo preparar la práctica completa.
+  Intente de nuevo más tarde." with the reason. "Intentar de nuevo" starts
+  a new session with the same subject, scope, objectives, difficulty and
+  size and a fresh request ID, under the same budgets and limits.
+- Sessions stored as `partial` before T074 are not rewritten: they keep
+  their notice, answers and scores.
+- Consequence: a generation failure now leaves the student with no
+  practice instead of a shorter one.
+
 ### Frontend
 
 Same static page, plain JavaScript: configuration → progress (polling every

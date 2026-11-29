@@ -351,6 +351,8 @@ function renderProgress(session) {
   $("progress-message").textContent = failed ? "" : session.message_es;
   showError($("progress-error"), failed ? session.message_es : "");
   $("progress-actions").hidden = !failed;
+  $("progress-retry").hidden = !(failed && session.retry);
+  $("progress-retry").disabled = false;
   $("progress-title").textContent = failed ? "No se pudo preparar la práctica" : "Preparando su práctica";
   $("progress-hint").hidden = failed;
   document.querySelector(".progress").hidden = failed;
@@ -612,6 +614,26 @@ function backToMenu() {
   $("settings-card").disabled = true;
   updateState();
 }
+
+// T074 (RCA-010): a failed practice can be tried again with the same subject, scope, objectives, difficulty and
+// size (the server's `retry`). A fresh request ID makes it a new session; the server applies the same budgets and
+// limits, and the button is disabled while the request is in flight so one click starts at most one practice.
+$("progress-retry").addEventListener("click", async () => {
+  const button = $("progress-retry");
+  const retry = state.session && state.session.retry;
+  if (button.disabled || !retry) return;
+  button.disabled = true;
+  showError($("progress-error"), "");
+  const payload = { ...retry, client_request_id: newRequestId(), browser_token: browserToken() };
+  try {
+    const session = await api("/api/practice/sessions", { method: "POST", body: JSON.stringify(payload) });
+    storeSession(session.session_id);
+    handleSession(session);
+  } catch (error) {
+    showError($("progress-error"), error.message);
+    button.disabled = false;
+  }
+});
 
 $("progress-new").addEventListener("click", () => resetToForm(""));
 $("result-new").addEventListener("click", () => resetToForm(""));

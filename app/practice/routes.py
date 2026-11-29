@@ -112,11 +112,23 @@ def message_es(session: dict[str, Any], available: int) -> str:
     if status in STATUS_ES:
         return STATUS_ES[status]
     reason = STOP_ES.get(session["stop_reason"] or "", STOP_ES["internal_error"])
-    if status == "partial":
+    if status == "partial":  # historical sessions only (T074: new practices are complete or failed)
         return f"{reason} Se prepararon {available} de {session['slots_total']} preguntas; puede practicar con ellas."
-    if (session.get("config") or {}).get("generation") == "whole_session":
-        return f"{reason} No se pudo preparar la práctica completa. Intente de nuevo más tarde."
-    return f"{reason} No se pudo preparar ninguna pregunta. Intente de nuevo más tarde."
+    return f"{reason} No se pudo preparar la práctica completa. Intente de nuevo más tarde."
+
+
+def retry_request(session: dict[str, Any]) -> dict[str, Any] | None:
+    """T074: what "Intentar de nuevo" sends for a failed practice: the same subject, scope, objectives, difficulty
+    and size. The client adds a fresh client_request_id, so the retry is a new session under the same gates."""
+    if session["status"] != "failed" or session.get("cancelled_at") is not None:
+        return None
+    config = session.get("config") or {}
+    out = {"subject": config.get("subject", session["subject"]), "scope": config.get("scope"),
+           "objective_codes": list(config.get("objective_codes") or []),
+           "difficulty": config.get("difficulty"), "question_count": config.get("question_count")}
+    if config.get("source") == "bank_only" or config.get("generation") == "whole_session":
+        out["source"] = "bank_only"  # T059: a generate-on-shortage practice started as a bank-only request
+    return out if all(out[k] is not None for k in ("scope", "difficulty", "question_count")) else None
 
 
 def question_view(row: dict[str, Any], reported: frozenset[int] | set[int] = frozenset()) -> dict[str, Any]:
@@ -194,6 +206,7 @@ def build_practice_router(catalog_dependency: Callable, baseline: str, service: 
                             "questions": row["questions"]} for row in session["allocation"]],
             "questions": [question_view(r, reported) for r in rows],
             "summary": summary(session, rows, reported),
+            "retry": retry_request(session),
         }
 
     @router.post("/availability")
@@ -322,6 +335,8 @@ def build_practice_router(catalog_dependency: Callable, baseline: str, service: 
         """T072 (ADR-038): the student reports a question of this practice. It is held from new practices until the
         tutor resolves it; this practice, its answers and its score are unchanged. No answer key is returned."""
         store, session = load(session_id)  # 404 for an unknown session
+        if session["status"] not in ("complete", "partial"):  # T074: a failed practice exposes no question
+            raise api_error(409, "not_ready", "La práctica todavía no está lista.")
         bank = service.get()[2]
         try:
             out = question_reports.create(bank.url, session_id, request.slot, request.reason, request.comment)

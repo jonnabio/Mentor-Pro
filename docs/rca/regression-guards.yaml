@@ -286,3 +286,31 @@ guards:
     review_triggers:
       - "Changes to summary(), question_view() or the report route"
       - "Changes to the quiz navigation (#next, #report-skip, startQuiz, advance)"
+
+  - id: RCA-010
+    title: "A practice delivered with fewer questions than selected"
+    severity: high
+    created: 2026-11-29
+    rca_file: docs/rca/RCA-010-short-practice-delivered.md
+
+    guarded_files:
+      - app/practice/jobs.py
+      - app/practice/routes.py
+      - app/practice/bank.py
+
+    invariants:
+      - "A new practice ends complete or failed, never partial, on every generation outcome and exception"
+      - "A failed practice exposes no question and refuses answers and reports"
+      - "Bank items of a failed practice don't count as seen"
+      - "Stored partial sessions are never rewritten and stay readable and answerable"
+      - "Retry resends the stored configuration with a fresh request ID through the normal create path"
+
+    tests:
+      - tests/app/test_practice_api.py
+      - tests/app/test_question_bank.py
+
+    standard_rule: "RCA-010 Lessons Learned (one completeness rule for every creation path)"
+
+    review_triggers:
+      - "Changes to JobQueue._run, store.finish, message_es, retry_request or seen_questions"
+      - "A new way to create a practice session"

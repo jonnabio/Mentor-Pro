@@ -2159,11 +2159,12 @@
       "id": "T073",
       "name": "Skip a question reported before answering (RCA-009)",
       "objective": "A student who reports an unanswered question can move on; the question is skipped and not scored, and the result counts it (ADR-038 D3 amendment, PO 2026-11-26).",
-      "status": "in_progress",
+      "status": "review",
       "role": "Developer",
       "files": {
         "create": [
-          "docs/rca/RCA-009-reported-question-dead-end.md"
+          "docs/rca/RCA-009-reported-question-dead-end.md",
+          "docs/progress/task_T073_result.md"
         ],
         "modify": [
           "app/practice/question_reports.py",
@@ -2175,6 +2176,32 @@
           "docs/rca/regression-guards.yaml",
           "docs/progress/tasks.json",
           ".github/workflows/ci.yml"
+        ]
+      }
+    },
+    {
+      "id": "T074",
+      "name": "Exact question count: new practices are complete or failed (RCA-010)",
+      "objective": "A new practice never becomes usable with fewer questions than selected: it ends complete or failed, never partial; failed practices expose no questions and offer 'Intentar de nuevo' with the same configuration (ADR-013 amendment, PO 2026-11-29).",
+      "status": "in_progress",
+      "role": "Developer",
+      "files": {
+        "create": [
+          "docs/planning/2026-11-29-T074-exact-question-count-plan.md",
+          "docs/rca/RCA-010-short-practice-delivered.md"
+        ],
+        "modify": [
+          "app/practice/jobs.py",
+          "app/practice/routes.py",
+          "app/practice/bank.py",
+          "app/static/app.js",
+          "app/static/index.html",
+          "tests/app/test_practice_api.py",
+          "tests/app/test_question_bank.py",
+          ".github/workflows/ci.yml",
+          "docs/adr/ADR-013-student-practice-sessions.md",
+          "docs/rca/regression-guards.yaml",
+          "docs/progress/tasks.json"
         ]
       }
     }

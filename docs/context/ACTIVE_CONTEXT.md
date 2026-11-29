@@ -1,11 +1,154 @@
-# Active Context: 2026-11-24 (T072 deployed; Gate C pending; scheduler paused)
+# Active Context: 2026-11-28 (T073 in dev; Gate C pending)
 
 ## Session Metadata
 
-- **Last Updated:** 2026-11-24, session handoff.
-- **Active Role:** none; the session ended.
-- **Mode:** waiting for consolidated Gate C (T071 and T072 human
-  acceptance) and PO decisions.
+- **Last Updated:** 2026-11-28, T073 integration.
+- **Active Role:** none; waiting for PO decisions.
+- **Mode:** T073 merged into `dev`; Gate A and Gate B not authorized.
+  Consolidated Gate C (T071, T072) still pending.
+
+## Handoff 2026-11-28 (supersedes the sections below where they differ)
+
+### Completed (2026-11-26 to 2026-11-28)
+
+- **Gate C verification (read only), 2026-11-25 and 2026-11-26:** BLOCKED
+  for both T071 and T072. Since the post-deploy baseline
+  (`fp_t071ab_post.txt`) there were no new verdicts and no report rows;
+  production healthy, smoke 13/13, configuration unchanged. Fingerprints
+  `~/t072-helper/fp_gatec_final.txt` and `fp_gatec_final2.txt`.
+- **Production defect found in Gate C (RCA-009):** reporting an
+  unanswered question left the practice with no way forward. Report 1
+  (session `1c53d3c2…`, slot 1, `confusing`) is stored `open`.
+- **T073 fix:** PR #87, approved head `49735c0`, PR CI 46171823090;
+  merged into `dev` as `e6bd38fe9e52a7157469961808a3e67e9800725a`; `dev`
+  CI 46215022762. Both green, browser tests executed=31 skipped=0.
+  Evidence: [T073 result](../progress/task_T073_result.md).
+
+### Current State (2026-11-28)
+
+- **Production:** `v2026.11.24-1` (`@sha256:9948605d…e3a384`), healthy;
+  it still has the RCA-009 defect.
+- **Flags:** automatic eligibility off, `OPENROUTER_ALLOW_PAID=false`,
+  scheduler paused.
+- **Open reports:** 1 (report 1). Its question is held. The agent must
+  not resolve it.
+- **Branches:** `dev` = `e6bd38f`; `main` = `141d072`. PR #86 (2026-11-25
+  handoff records) is still open; this branch,
+  `handoff/T073-integration`, contains it and these records. It goes in
+  with the next functional PR, not as a docs-only PR.
+- **Tasks:** T071, T072 and T073 `review`.
+
+### Next Steps (2026-11-28)
+
+1. PO: authorize Gate A (release of `dev` with T073) and Gate B.
+2. After deployment: the tutor resolves report 1; T071 approve-all on
+   production; then Gate C verification for T071, T072 and T073.
+3. Close PR #86 once its records reach `dev` through this branch.
+
+## Handoff 2026-11-25 (supersedes the sections below where they differ)
+
+### Completed (2026-11-24 to 2026-11-25)
+
+- **PR #84 review correction:** a failed bulk-approve batch is reported as
+  **unconfirmed** (may or may not have applied; never retried; the tutor
+  is pointed to the refreshed queue), and later batches as **not sent**
+  (never attempted). The queue refresh is unchanged.
+  - Commit `31dc74d`; new test
+    `test_a_failed_last_batch_is_unconfirmed_with_nothing_unsent`.
+  - PR head `31dc74df3ade59e9a6a0eb4f80d5a037314d209d`, CI 45417773859.
+  - Merged into `dev` (exact-head guard) as
+    `97e29646192ac1b1edd6c70bfeeda37c7893de89`; `dev` CI 45420176013.
+  - Both runs green, browser tests executed=29 skipped=0.
+- **Gate A (release publication):**
+  - Release PR #85 (head `97e2964`, CI 45494892496) merged into `main` as
+    `141d0725eb1583579601885a3de215c5e03aab9f`; `main` CI 45496672372
+    green, including Tag and Release.
+  - Release `v2026.11.24-1`; image
+    `ghcr.io/jonnabio/mentor-pro@sha256:9948605d05bedf176543f7621a398e85f819862b75e9b98851f1fd5d57e3a384`
+    (registry digest checked independently).
+  - Manifest sha256
+    `d0f4167b3f2ec83abcf3c31b11b26f20f87fe2f6bfd7c9228757debb4311e60e`;
+    labels: version, revision, `report-holds=1`, schema 0001..0001.
+  - `dev` fast-forwarded to `main`.
+  - Evidence: [T071 result](../progress/task_T071_result.md) section 7.
+- **Gate B (production deployment)**
+  (`PO-T071-APPROVE-ALL-GATE-B-2026-11-24`, window
+  `T071-APPROVE-ALL-2026-11-24`):
+  - Helpers match the release (`mentorpro` `da92f99e…`,
+    `mentorpro_deploy.py` `f76c89a1…`, `mentorpro_migrate.py`
+    `880545d3…`).
+  - Preflight: `PREFLIGHT OK: DEPLOY COMPATIBLE`, report holds enforced.
+  - Backup `mentor_pro_2026-11-25_002248.dump`, sha256
+    `b339d7b2ac7b00bc81bc929c18090e5db44589cb42af398573461d8ac9a609c6`,
+    `VERIFY OK`.
+  - Deployed 2026-11-25T00:23:13Z: `DEPLOY OK`, `SMOKE PASS (13/13)`,
+    `STATUS HEALTHY`. Previous image `@sha256:22cfcbf3…bce1b2`.
+  - Fingerprints before and after: all 38 tables, env and crontab
+    hashes identical.
+  - The served `tutor.js` contains "Seleccionar todas las pendientes (N)".
+  - No question was approved or quarantined by the agent.
+  - Evidence: [T071 result](../progress/task_T071_result.md) section 8.
+
+### Current State (2026-11-25)
+
+- **Production:** `v2026.11.24-1` (`@sha256:9948605d…e3a384`, commit
+  `141d072`), healthy. It includes the approve-all enhancement.
+- **Flags:** `MENTOR_PRO_AUTO_ELIGIBILITY` unset (off),
+  `OPENROUTER_ALLOW_PAID=false`, bank-only for Matemáticas only.
+- **Scheduler:** paused (reason text is still the old "review queue 51 >
+  40"); ticks record `skipped (paused)` with 0 calls.
+- **Verdicts:** 92 (77 approved, 15 quarantined, all by the tutor). That is
+  33 approvals since the 2026-11-22 Gate C baseline, made by the tutor
+  before the deploy. 0 reports.
+- **Branches:** `main` = `141d072`; `dev` = `main` plus this handoff
+  record (merged from `handoff/T071-approve-all-release`).
+- **Tasks:** T071 and T072 stay `review` in `tasks.json` until the tutor
+  confirms Gate C.
+- **Locks:** none held; no lane claim.
+
+### Next Steps (2026-11-25)
+
+1. Get the tutor's Gate C results (checklist: T071 steps 1–5, including
+   "Seleccionar todas las pendientes (N)"; T072 steps 6–12).
+2. Post-acceptance verification, read only: run
+   `bash ~/t072-helper/fp.sh <out>` and compare with
+   `~/t072-helper/fp_t071ab_pre.txt` (the newest baseline, 2026-11-25);
+   check verdicts against the tutor's actions, reports, `status` and
+   smoke.
+3. If the tutor confirms: record separate T071 and T072 acceptance and set
+   both tasks to `done`.
+4. Scheduler resumption: PO decision only.
+
+### Blockers/Issues (2026-11-25)
+
+- **Gate C:** waiting for the tutor. Nothing is accepted without the
+  tutor's explicit confirmation. The 33 new approvals need to be confirmed
+  as the tutor's own Gate C actions.
+- **PO decisions pending:** resuming the scheduler; activating automatic
+  eligibility.
+- **Not tested in production:** the legacy-rollback write barrier.
+- **Approve-all residual risk:** concurrent approvals can shift pages and
+  miss a question; it stays pending, never wrongly approved.
+- **Local only:** `test_bulk_approval_in_the_browser` exceeds its 5 s
+  timeout on Windows; CI passes it.
+
+### Notes (2026-11-25)
+
+- **Server:** `ssh jonnabio@100.64.84.15`; the agent may run only
+  `sudo -n /usr/local/lib/mentor-pro/mentorpro`. Manifest:
+  `/opt/mentor-pro/manifests/v2026.11.24-1.json`.
+- **Staging files:** `~/t072-helper/` (`fp.sh` and fingerprints). Remove
+  only after Gate C closes.
+- **Verdict query:** `generation.bank_item_review` (`reviewer`,
+  `verdict`); there is no `generation.item_review` table, so `fp.sh`'s
+  verdicts section prints nothing.
+- **CI:** if a new push leaves an older PR run in progress, the new run
+  may be cancelled; cancel the stale run and `gh run rerun` the new one.
+- **GHCR without Docker:** an anonymous token from
+  `https://ghcr.io/token?scope=repository:jonnabio/mentor-pro:pull` reads
+  the manifest digest and config labels.
+- **Local browser tests:**
+  `MENTOR_PRO_BROWSER=1 .venv/Scripts/python.exe -m pytest tests/app/test_tutor_approve_all.py`.
 
 ## Handoff 2026-11-24 (supersedes the sections below where they differ)
 
@@ -54,8 +197,8 @@
 - **Queue at the baseline:** 33 pending (Español 0, Matemáticas 13,
   Ciencias 11, Estudios Sociales 9); 0 open reports. Verdicts: 59 (44
   approved, 15 quarantined).
-- **Branches:** `dev` has PR #84; `main` stays at `e039cd3`, so the
-  enhancement is not released.
+- **Branches:** (superseded by the Gate A update above) `dev` had PR
+  #84; `main` was at `e039cd3`, so the enhancement is not released.
 - **Tasks:** T071 and T072 are `review` in `tasks.json` until the tutor
   confirms Gate C.
 
