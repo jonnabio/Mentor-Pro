@@ -2178,6 +2178,32 @@
           ".github/workflows/ci.yml"
         ]
       }
+    },
+    {
+      "id": "T074",
+      "name": "Exact question count: new practices are complete or failed (RCA-010)",
+      "objective": "A new practice never becomes usable with fewer questions than selected: it ends complete or failed, never partial; failed practices expose no questions and offer 'Intentar de nuevo' with the same configuration (ADR-013 amendment, PO 2026-11-29).",
+      "status": "in_progress",
+      "role": "Developer",
+      "files": {
+        "create": [
+          "docs/planning/2026-11-29-T074-exact-question-count-plan.md",
+          "docs/rca/RCA-010-short-practice-delivered.md"
+        ],
+        "modify": [
+          "app/practice/jobs.py",
+          "app/practice/routes.py",
+          "app/practice/bank.py",
+          "app/static/app.js",
+          "app/static/index.html",
+          "tests/app/test_practice_api.py",
+          "tests/app/test_question_bank.py",
+          ".github/workflows/ci.yml",
+          "docs/adr/ADR-013-student-practice-sessions.md",
+          "docs/rca/regression-guards.yaml",
+          "docs/progress/tasks.json"
+        ]
+      }
     }
   ]
 }
