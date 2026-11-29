@@ -1,11 +1,49 @@
-# Active Context: 2026-11-25 (v2026.11.24-1 deployed; Gate C pending; scheduler paused)
+# Active Context: 2026-11-28 (T073 in dev; Gate C pending)
 
 ## Session Metadata
 
-- **Last Updated:** 2026-11-25, session handoff.
-- **Active Role:** none; the session ended.
-- **Mode:** waiting for consolidated Gate C (T071 and T072 human
-  acceptance) and PO decisions.
+- **Last Updated:** 2026-11-28, T073 integration.
+- **Active Role:** none; waiting for PO decisions.
+- **Mode:** T073 merged into `dev`; Gate A and Gate B not authorized.
+  Consolidated Gate C (T071, T072) still pending.
+
+## Handoff 2026-11-28 (supersedes the sections below where they differ)
+
+### Completed (2026-11-26 to 2026-11-28)
+
+- **Gate C verification (read only), 2026-11-25 and 2026-11-26:** BLOCKED
+  for both T071 and T072. Since the post-deploy baseline
+  (`fp_t071ab_post.txt`) there were no new verdicts and no report rows;
+  production healthy, smoke 13/13, configuration unchanged. Fingerprints
+  `~/t072-helper/fp_gatec_final.txt` and `fp_gatec_final2.txt`.
+- **Production defect found in Gate C (RCA-009):** reporting an
+  unanswered question left the practice with no way forward. Report 1
+  (session `1c53d3c2…`, slot 1, `confusing`) is stored `open`.
+- **T073 fix:** PR #87, approved head `49735c0`, PR CI 46171823090;
+  merged into `dev` as `e6bd38fe9e52a7157469961808a3e67e9800725a`; `dev`
+  CI 46215022762. Both green, browser tests executed=31 skipped=0.
+  Evidence: [T073 result](../progress/task_T073_result.md).
+
+### Current State (2026-11-28)
+
+- **Production:** `v2026.11.24-1` (`@sha256:9948605d…e3a384`), healthy;
+  it still has the RCA-009 defect.
+- **Flags:** automatic eligibility off, `OPENROUTER_ALLOW_PAID=false`,
+  scheduler paused.
+- **Open reports:** 1 (report 1). Its question is held. The agent must
+  not resolve it.
+- **Branches:** `dev` = `e6bd38f`; `main` = `141d072`. PR #86 (2026-11-25
+  handoff records) is still open; this branch,
+  `handoff/T073-integration`, contains it and these records. It goes in
+  with the next functional PR, not as a docs-only PR.
+- **Tasks:** T071, T072 and T073 `review`.
+
+### Next Steps (2026-11-28)
+
+1. PO: authorize Gate A (release of `dev` with T073) and Gate B.
+2. After deployment: the tutor resolves report 1; T071 approve-all on
+   production; then Gate C verification for T071, T072 and T073.
+3. Close PR #86 once its records reach `dev` through this branch.
 
 ## Handoff 2026-11-25 (supersedes the sections below where they differ)
 
@@ -68,7 +106,7 @@
   confirms Gate C.
 - **Locks:** none held; no lane claim.
 
-### Next Steps
+### Next Steps (2026-11-25)
 
 1. Get the tutor's Gate C results (checklist: T071 steps 1–5, including
    "Seleccionar todas las pendientes (N)"; T072 steps 6–12).
@@ -81,7 +119,7 @@
    both tasks to `done`.
 4. Scheduler resumption: PO decision only.
 
-### Blockers/Issues
+### Blockers/Issues (2026-11-25)
 
 - **Gate C:** waiting for the tutor. Nothing is accepted without the
   tutor's explicit confirmation. The 33 new approvals need to be confirmed
@@ -94,7 +132,7 @@
 - **Local only:** `test_bulk_approval_in_the_browser` exceeds its 5 s
   timeout on Windows; CI passes it.
 
-### Notes
+### Notes (2026-11-25)
 
 - **Server:** `ssh jonnabio@100.64.84.15`; the agent may run only
   `sudo -n /usr/local/lib/mentor-pro/mentorpro`. Manifest:
@@ -159,8 +197,8 @@
 - **Queue at the baseline:** 33 pending (Español 0, Matemáticas 13,
   Ciencias 11, Estudios Sociales 9); 0 open reports. Verdicts: 59 (44
   approved, 15 quarantined).
-- **Branches:** (superseded by the Gate A update above) `dev` had PR #84; `main` was at `e039cd3`, so the
-  enhancement is not released.
+- **Branches:** (superseded by the Gate A update above) `dev` had PR
+  #84; `main` was at `e039cd3`, so the enhancement is not released.
 - **Tasks:** T071 and T072 are `review` in `tasks.json` until the tutor
   confirms Gate C.
 
