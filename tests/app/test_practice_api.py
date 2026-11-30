@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -164,12 +166,35 @@ def test_parallel_duplicate_clicks_create_one_job(synthetic_client):
     assert runner.calls == 1
 
 
-def test_budget_exhaustion_gives_a_usable_partial_set(synthetic_client):
-    client = practice_client(synthetic_client, FakeRunner(accepted=2, stop_reason="daily_budget"))
+SAME_CONFIG = {"subject": "matematicas", "scope": "selected_objectives", "objective_codes": ["M02", "M01"],
+               "difficulty": "medium", "question_count": 5}
+
+
+def assert_unusable(client, data):
+    """T074: a failed practice exposes no question, refuses answers and reports, and offers the same retry."""
+    sid = data["session_id"]
+    assert data["status"] == "failed" and data["questions"] == [] and data["summary"] is None
+    assert "No se pudo preparar la práctica completa" in data["message_es"]
+    assert data["retry"] == SAME_CONFIG
+    answer = client.post(f"/api/practice/sessions/{sid}/answers", json={"slot": 1, "label": "A"})
+    assert answer.status_code == 409
+    report = client.post(f"/api/practice/sessions/{sid}/reports", json={"slot": 1, "reason": "other"})
+    assert report.status_code == 409 and report.json()["error"] == "not_ready"
+
+
+@pytest.mark.parametrize("runner,reason,text", [
+    (FakeRunner(accepted=4), "slot_retries_exhausted", "revisión de calidad"),     # the 4 of 5 in production
+    (FakeRunner(accepted=2, stop_reason="daily_budget"), "daily_budget", "límite diario"),
+    (FakeRunner(accepted=3, stop_reason="set_call_limit"), "set_call_limit", "límite de solicitudes"),
+    (FakeRunner(accepted=1, stop_reason="llm_unavailable"), "llm_unavailable", "no respondió"),
+    (FakeRunner(accepted=2, stop_reason="provider_rate_limited"), "provider_rate_limited", "saturado"),
+], ids=["quality", "budget", "call_limit", "unavailable", "rate_limited"])
+def test_a_short_generation_fails_with_no_usable_questions(synthetic_client, runner, reason, text):
+    """T074 (RCA-010): a new practice is complete or failed; a short result is never handed to the student."""
+    client = practice_client(synthetic_client, runner)
     data = wait_ready(client, start(client)["session_id"])
-    assert data["status"] == "partial" and data["stop_reason"] == "daily_budget"
-    assert "límite diario" in data["message_es"] and "2 de 5" in data["message_es"]
-    assert len(data["questions"]) == 2
+    assert data["stop_reason"] == reason and text in data["message_es"]
+    assert_unusable(client, data)
 
 
 @pytest.mark.parametrize("runner,reason,text", [
@@ -180,11 +205,8 @@ def test_budget_exhaustion_gives_a_usable_partial_set(synthetic_client):
 def test_failed_generation_is_reported(synthetic_client, runner, reason, text):
     client = practice_client(synthetic_client, runner)
     data = wait_ready(client, start(client)["session_id"])
-    assert data["status"] == "failed" and data["stop_reason"] == reason
-    assert text in data["message_es"] and "ninguna pregunta" in data["message_es"]
-    assert data["questions"] == []
-    response = client.post(f"/api/practice/sessions/{data['session_id']}/answers", json={"slot": 1, "label": "A"})
-    assert response.status_code == 409
+    assert data["stop_reason"] == reason and text in data["message_es"]
+    assert_unusable(client, data)
 
 
 def test_answering_before_ready_and_bad_requests(synthetic_client):
@@ -247,17 +269,62 @@ def test_cancel_after_some_answers_keeps_them_and_counts_no_unanswered(synthetic
     assert runner.calls == 1                                                   # no new generation
 
 
-def test_cancel_before_any_answer_and_from_a_partial_practice(synthetic_client):
-    client = practice_client(synthetic_client, FakeRunner(accepted=2, stop_reason="daily_budget"))
+def historical_partial(synthetic_client, client, kept=2):
+    """A partial session as stored before T074 (kept of 5 questions, daily budget). New practices can't end
+    partial any more, so a complete one is turned into the stored historical shape."""
     sid = wait_ready(client, start(client)["session_id"])["session_id"]
+    url, _ = synthetic_client.app.state.catalog_target
+    with psycopg.connect(url, autocommit=True) as conn:  # synthetic test database only
+        conn.execute("DELETE FROM practice.item WHERE session_id = %s AND slot > %s", (sid, kept))
+        conn.execute("UPDATE practice.session SET status = 'partial', stop_reason = 'daily_budget' "
+                     "WHERE session_id = %s", (sid,))
+    return sid
+
+
+def test_historical_partial_sessions_stay_readable_and_answerable(synthetic_client):
+    """T074: stored partial sessions are not rewritten; they keep their notice, answers and scoring."""
+    client = practice_client(synthetic_client, FakeRunner())
+    sid = historical_partial(synthetic_client, client)
+    data = client.get(f"/api/practice/sessions/{sid}").json()
+    assert data["status"] == "partial" and len(data["questions"]) == 2 and data["retry"] is None
+    assert "2 de 5" in data["message_es"] and "puede practicar con ellas" in data["message_es"]
+    first = client.post(f"/api/practice/sessions/{sid}/answers", json={"slot": 1, "label": "A"}).json()
+    assert first["summary"] is None
+    last = client.post(f"/api/practice/sessions/{sid}/answers", json={"slot": 2, "label": "B"}).json()
+    assert last["summary"]["answered"] == 2 and last["summary"]["skipped"] == 0
+    assert client.get(f"/api/practice/sessions/{sid}").json()["summary"] == last["summary"]
+
+
+def test_retry_starts_a_new_session_with_the_same_configuration(synthetic_client):
+    runner = FakeRunner(accepted=3, stop_reason="daily_budget")
+    client = practice_client(synthetic_client, runner)
+    failed = wait_ready(client, start(client)["session_id"])
+    again = client.post("/api/practice/sessions", json={**failed["retry"],
+                                                       "client_request_id": failed["session_id"][:8]})
+    assert again.status_code == 202 and again.json()["session_id"] != failed["session_id"]
+    retried = wait_ready(client, again.json()["session_id"])
+    assert runner.calls == 2                                                    # same job path, same gates
+    assert retried["status"] == "failed" and retried["retry"] == failed["retry"]
+    repeat = client.post("/api/practice/sessions", json={**failed["retry"],
+                                                        "client_request_id": failed["session_id"][:8]})
+    assert repeat.json()["session_id"] == retried["session_id"] and repeat.json()["created"] is False
+    assert runner.calls == 2                                                    # a repeated retry creates nothing
+    runner.accepted = None                                                      # the provider recovers
+    ok = wait_ready(client, start(client, client_request_id=str(uuid.uuid4()))["session_id"])
+    assert ok["status"] == "complete" and len(ok["questions"]) == 5 and ok["retry"] is None
+
+
+def test_cancel_before_any_answer_and_from_a_partial_practice(synthetic_client):
+    client = practice_client(synthetic_client, FakeRunner())
+    sid = historical_partial(synthetic_client, client)
     assert cancel(client, sid).json()["outcome"] == "cancelled"
     data = client.get(f"/api/practice/sessions/{sid}").json()
     assert data["status"] == "partial" and data["cancelled"] and not any(q["answered"] for q in data["questions"])
 
 
 def test_cancel_after_the_final_answer_is_graceful(synthetic_client):
-    client = practice_client(synthetic_client, FakeRunner(accepted=1, stop_reason="daily_budget"))
-    sid = wait_ready(client, start(client)["session_id"])["session_id"]
+    client = practice_client(synthetic_client, FakeRunner())
+    sid = historical_partial(synthetic_client, client, kept=1)                 # T074: only stored sessions
     client.post(f"/api/practice/sessions/{sid}/answers", json={"slot": 1, "label": "B"})
     result = cancel(client, sid).json()
     assert result == {"session_id": sid, "outcome": "finished", "cancelled": False}
@@ -286,3 +353,47 @@ def test_parallel_cancellations_cancel_once(synthetic_client):
     for t in threads:
         t.join()
     assert sorted(outcomes) == ["already_cancelled"] * 4 + ["cancelled"]
+
+
+@pytest.mark.skipif(not os.environ.get("MENTOR_PRO_BROWSER"), reason="set MENTOR_PRO_BROWSER=1")
+def test_retry_from_the_failure_screen_in_the_browser(synthetic_client):
+    """T074: the failure screen offers "Intentar de nuevo"; it starts a new practice with the same choices."""
+    import socket
+
+    import uvicorn
+    from playwright.sync_api import expect, sync_playwright
+
+    runner = FakeRunner(accepted=4)                                             # 4 of 5: the production failure
+    client = practice_client(synthetic_client, runner)
+    failed = wait_ready(client, start(client)["session_id"])
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    srv = uvicorn.Server(uvicorn.Config(client.app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=srv.run, daemon=True)
+    thread.start()
+    while not srv.started:
+        time.sleep(0.05)
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page.add_init_script(f"sessionStorage.setItem('mentorpro.session', '{failed['session_id']}')")
+            page.goto(f"http://127.0.0.1:{port}/")
+            expect(page.locator("#progress-title")).to_have_text("No se pudo preparar la práctica")
+            expect(page.locator("#progress-error")).to_contain_text("No se pudo preparar la práctica completa")
+            expect(page.locator("#quiz-view")).to_be_hidden()                   # nothing to answer
+            expect(page.locator("#progress-retry")).to_be_visible()
+            runner.accepted = None                                              # the provider recovers
+            page.click("#progress-retry")
+            expect(page.locator("#quiz-position")).to_have_text("Pregunta 1 de 5")
+            new_sid = page.evaluate("state.session.session_id")
+            browser.close()
+        assert new_sid != failed["session_id"] and runner.calls == 2
+        retried = client.get(f"/api/practice/sessions/{new_sid}").json()
+        assert retried["status"] == "complete" and len(retried["questions"]) == 5
+        assert (retried["subject"], retried["difficulty"], retried["slots_total"]) == ("matematicas", "medium", 5)
+        assert [o["code"] for o in retried["objectives"]] == [o["code"] for o in failed["objectives"]]
+    finally:
+        srv.should_exit = True
+        thread.join(timeout=10)

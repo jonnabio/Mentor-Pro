@@ -111,6 +111,30 @@ def test_partial_bank_generates_only_missing_slots(synthetic_client, db_url, cat
     assert [r[1] for r in rows] == ["M01", "M01", "M01", "M02", "M02"]
 
 
+@pytest.mark.parametrize("runner", [FakeRunner(accepted=1, stop_reason="daily_budget"), FakeRunner(accepted=0),
+                                    FakeRunner(raise_error=True)], ids=["short", "none", "error"])
+def test_a_bank_backed_practice_with_a_short_generation_fails_and_frees_its_bank_items(
+        synthetic_client, db_url, catalog_conn, runner):
+    """T074 (RCA-010): 3 bank items + 2 to generate; a short or failed generation leaves no usable practice (before
+    T074 this was a 3- or 4-question partial practice). The bank items are kept for audit, never shown, and don't
+    count as seen, so the next practice can still prefer them."""
+    seed(db_url, catalog_conn, "M01", 1, math_item(0))
+    seed(db_url, catalog_conn, "M01", 1, math_item(1))
+    seed(db_url, catalog_conn, "M01", 2, math_item(2))
+    client = practice_client(synthetic_client, runner)
+    created = client.post("/api/practice/sessions", json=request_body()).json()
+    assert created["composition"]["bank"] == 3
+    data = wait_ready(client, created["session_id"])
+    assert data["status"] == "failed" and data["questions"] == [] and data["summary"] is None
+    assert "No se pudo preparar la práctica completa" in data["message_es"] and data["retry"] is not None
+    rows = session_items(db_url, data["session_id"])
+    assert [r[3] for r in rows] == ["bank", "bank", "bank"]                    # stored, never exposed
+    bank_ids = {r[4]["item_id"] for r in rows}
+    assert not bank_ids & QuestionBank(db_url).seen_questions()
+    answer = client.post(f"/api/practice/sessions/{data['session_id']}/answers", json={"slot": 1, "label": "A"})
+    assert answer.status_code == 409
+
+
 def test_ineligible_items_are_excluded_and_revalidation_is_recorded(synthetic_client, db_url, catalog_conn):
     valid_old = seed(db_url, catalog_conn, "M01", 1, math_item(0))          # will be marked as checker 1.5.0
     hollow = copy.deepcopy(math_item(1))                                     # property question, select: max

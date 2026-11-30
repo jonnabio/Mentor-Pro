@@ -252,8 +252,11 @@ class QuestionBank:
         PostgreSQL is the source of truth for exposure across practices, tabs and browser sessions.
         """
         with self._connect() as conn:
-            rows = conn.execute(  # student exposure only: classified test sessions are not history (ADR-017)
+            # Student exposure only: classified test sessions are not history (ADR-017), and a failed practice
+            # never showed its items (T074: bank items chosen for a practice that then failed stay available).
+            rows = conn.execute(
                 """SELECT DISTINCT i.item->>'item_id' AS item_id FROM practice.item i
+                   JOIN practice.session s ON s.session_id = i.session_id AND s.status <> 'failed'
                    WHERE NOT EXISTS (SELECT 1 FROM practice.session_classification c
                                      WHERE c.session_id = i.session_id AND c.classification <> 'student')"""
             ).fetchall()
