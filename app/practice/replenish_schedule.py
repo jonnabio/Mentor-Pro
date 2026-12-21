@@ -32,7 +32,7 @@ from app.practice import question_reports, replenishment, seeding
 
 SCHEDULE_LOCK = (seeding.LOCK_NAMESPACE, 0)  # subject locks use crc32 keys masked to 31 bits, never 0 in practice
 STALE_MINUTES = 120
-BUDGET_STOPS = ("daily_budget", "provider_rate_limited")
+BUDGET_STOPS = seeding.RUN_STOPS
 
 SCHEMA_SQL = """
 CREATE SCHEMA IF NOT EXISTS generation;

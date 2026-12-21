@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from typing import Any
 
-from app.generation.practice_set import PracticeSetResult, SetLimits, generate_set
+from app.generation.practice_set import ROUTE_STOPS, PracticeSetResult, SetLimits, generate_set
 from app.practice.store import PracticeStore
 
 log = logging.getLogger("mentor_pro.practice")
@@ -97,5 +97,7 @@ class JobQueue:
             items = []
         stop_reason = None if status == "complete" else (result.stop_reason or "slot_retries_exhausted")
         self.store.finish(session_id, status, stop_reason, result.practice_set_id, items)
+        if stop_reason == "llm_unavailable" or stop_reason in ROUTE_STOPS.values():
+            log.warning("generation_degraded set=%s reason=%s", result.practice_set_id, stop_reason)
         log.info("practice job %s finished: %s (%s bank + %s generated of %s)", session_id, status,
                  len(existing), len(items), session["slots_total"])

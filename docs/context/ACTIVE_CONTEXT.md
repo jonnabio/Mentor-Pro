@@ -1,4 +1,19 @@
-# Active Context: 2026-11-30 (v2026.11.30-1 in production; T071/T073 Gate C pending)
+# Active Context: 2026-12-21 (generation incident, T071/T073 Gate C pending)
+
+## Incident handoff 2026-12-21
+
+- [RCA-011](../rca/RCA-011-generation-endpoints.md) records a failed
+  free generation pool. Production is still v2026.11.30-1. Seven failed
+  sessions, 70 free calls and zero successful completions in the incident.
+- Local branch `fix/free-generation-recovery` contains proposed routing
+  and monitoring changes. No production release or configuration change.
+- Check the [candidate screen](../progress/evaluations/EVAL-20261221-01.md)
+  before any model decision. Use `scripts/dev/generation_health.sql` for
+  passive checks. No paid routing, scheduler or eligibility changes.
+- The November 30 acceptance record below stands, including the T072
+  qualification. No T071 or T073 Gate C decision in this investigation.
+
+## Prior handoff 2026-11-30
 
 ## Session Metadata
 

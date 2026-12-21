@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from app.llm.budget import BudgetGate
-from app.llm.cooldown import COOLDOWN, ModelCooldown
+from app.llm.cooldown import COOLDOWN, DEFAULT_COOLDOWN_S, ModelCooldown
 from app.llm.client import Attempt, AuthenticationError, OpenRouterClient, PaymentRequiredError, TransientError
 from app.llm.settings import GENERATION_MAX_TOKENS_MAX
 from app.llm.usage import UsageContext, to_record
@@ -37,7 +37,7 @@ class Store(Protocol):
 
 @dataclass
 class RouteResult:
-    # ok | exhausted | budget_blocked | auth_error | discovery_error | payment_required | rate_limited (T064)
+    # endpoints_unavailable | ok | exhausted | budget_blocked | auth_error | discovery_error | payment_required | rate_limited (T064)
     status: str
     content: str | None = None
     final: Attempt | None = None
@@ -92,7 +92,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
           gate: BudgetGate | None = None, exclude: frozenset[str] = frozenset(),
           models: tuple[str, ...] | None = None, paid: Any = None, subject: str | None = None,
           objective_code: str | None = None, cooldown: ModelCooldown = COOLDOWN,
-          truncation_retry: bool = False) -> RouteResult:
+          truncation_retry: bool = False, question_generation: bool = False) -> RouteResult:
     """Route one request. Models in `avoid` are tried last (e.g. the generator, for a blind solve); models in
     `exclude`, or a variant of them, are never called (T029: an independent review must not fall back to the
     generator). `models` replaces the free list with an explicit ordered one (T031: writing reviewers).
@@ -127,6 +127,8 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         plan.append((settings.paid_model, "paid", max_tokens))
     result.candidates = [m for m, _, _ in plan]
     if not plan:
+        if question_generation and models and unlisted:
+            result.status = "endpoints_unavailable"
         result.paid_available = paid_possible and paid is None
         result.message = "no qualified free model available" + (
             "; paid generation available with adult approval" if result.paid_available
@@ -137,6 +139,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
 
     gate = gate or BudgetGate(store, settings)
     cooling: list[str] = []
+    missing = []
     tried = 0
     escalated = False
     for index, (model, tier, tokens) in enumerate(plan):  # the plan may grow by one truncation retry
@@ -144,6 +147,11 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         call_max_tokens = tokens or settings.max_tokens
         if tier == "free" and cooldown.remaining(model) > 0:
             cooling.append(model)   # T064: recently rate limited; no request is sent
+            continue
+        # Isolate chat 404s to question generation. A different purpose may still work.
+        missing_key = f"question-404:{model}"
+        if tier == "free" and question_generation and cooldown.remaining(missing_key):
+            missing.append(model)
             continue
         tried += 1
         reserved = [0]
@@ -213,6 +221,9 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         if final.status == "ok" and final.content:
             result.status, result.content, result.final, result.tier = "ok", final.content, final, tier
             return result
+        if tier == "free" and question_generation and final.error_kind == "http_404":
+            cooldown.start(missing_key, DEFAULT_COOLDOWN_S)
+            missing.append(model)
         if final.status == "rate_limited" and tier == "free":
             cooldown.start(model, max(final.retry_after_s or 0.0, settings.rate_limit_cooldown_s))
         if (truncation_retry and final.error_kind == "truncated" and tier == "free" and not escalated
@@ -220,6 +231,14 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             # T064: one retry of the same model with a larger output limit; other models keep their order.
             escalated = True
             plan.insert(index + 1, (model, tier, min(GENERATION_MAX_TOKENS_MAX, call_max_tokens * 2)))
+    # A mixed 404/429 pool is exhausted even when the 404 model was tried this round.
+    # Keep ordinary retries for timeouts, 5xx, and other transient failures.
+    if missing and all(tier == "free" and (m in missing or cooldown.remaining(m) > 0)
+                       for m, tier, _ in plan):
+        result.status = "endpoints_unavailable"
+        result.message = "no generation endpoint available (HTTP 404: " + ", ".join(missing) + ")"
+        result.paid_available = paid is None and paid_possible
+        return result
     if cooling and not tried:
         result.status = "rate_limited"
         result.message = f"every free model is rate limited (cooling down: {', '.join(cooling)})"

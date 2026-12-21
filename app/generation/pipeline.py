@@ -41,6 +41,7 @@ class GenerationOutcome:
     reasons: list[str] = field(default_factory=list)
     usage: list[dict[str, Any]] = field(default_factory=list)
     paid_available: bool = False   # T055: free generation failed; paid generation needs adult approval
+    route_status: str | None = None
 
     def summary(self) -> dict[str, Any]:
         sent = [u for u in self.usage if u["status"] != "budget_blocked"]
@@ -153,10 +154,12 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
         gen = route(client, store, messages, purpose="generation",
                     max_tokens=client.settings.generation_max_tokens, request_id=request_id,
                     practice_set_id=practice_set_id, gate=gate,
-                    models=client.settings.question_generation_models or None, truncation_retry=True, **labels)
+                    models=client.settings.question_generation_models or None, truncation_retry=True,
+                    question_generation=True, **labels)
         outcome.usage += gen.records
         if gen.status != "ok":
             outcome.status = "unavailable"
+            outcome.route_status = gen.status
             outcome.paid_available = gen.paid_available
             outcome.reasons = [f"generation {gen.status}: {gen.message}"]
             return outcome

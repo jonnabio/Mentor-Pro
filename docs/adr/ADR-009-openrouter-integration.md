@@ -200,6 +200,16 @@ consent.
 
 ---
 
+### Amendment proposed 2026-12-21 (RCA-011)
+
+A 404 from a free question completion suppresses that model for five minutes
+in the local worker. Treat it as temporary and scoped to question generation.
+Review, solving and writing keep their own routing. Preserve the existing 429
+cooldown and ordered fallbacks. Abort additional slots when all endpoints
+are missing or cooling, or on authentication or discovery failure. Allow
+in-flight calls to finish and account for them. Never remove validation,
+increase paid access or choose a new model based on catalog uptime.
+
 ## Consequences
 
 ### Positive

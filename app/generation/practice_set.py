@@ -35,6 +35,12 @@ from app.llm.client import OpenRouterClient
 from app.llm.router import Store
 
 MAX_CONCURRENCY = 8
+ROUTE_STOPS = {
+    "endpoints_unavailable": "provider_unavailable",
+    "rate_limited": "provider_rate_limited",
+    "auth_error": "provider_auth_error",
+    "discovery_error": "provider_discovery_error",
+}
 
 
 @dataclass(frozen=True)
@@ -193,10 +199,9 @@ def generate_set(conn: psycopg.Connection, client: OpenRouterClient, usage_store
                 with lock:
                     stop[0] = stop[0] or ("set_call_limit" if gate.set_limit_hit else "daily_budget")
                 return
-            if outcome.status == "unavailable" and any(r.startswith("generation rate_limited") for r in outcome.reasons):
-                # T064: every free model is cooling down after rate limits; retrying now would only repeat it.
+            if outcome.status == "unavailable" and outcome.route_status in ROUTE_STOPS:
                 with lock:
-                    stop[0] = stop[0] or "provider_rate_limited"
+                    stop[0] = stop[0] or ROUTE_STOPS[outcome.route_status]
                 return
             # Other unavailable outcomes (model errors, truncation) count as a failed request and are retried.
 

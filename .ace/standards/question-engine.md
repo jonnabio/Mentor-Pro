@@ -147,6 +147,10 @@ An item is **not publishable** when any of these holds:
 
 ## 8. Audit Trail
 
+RCA-011 requires provider health to distinguish bank hits, generated practices
+and missing evidence. Test mixed provider failures and recovery before changing
+routing. A listed endpoint alone cannot establish generation readiness.
+
 Every generated item records: requested and resolved model, provider, prompt
 ID and version, generation timestamp, source record IDs, source file SHA-256,
 checker version and verdict.

@@ -314,3 +314,31 @@ guards:
     review_triggers:
       - "Changes to JobQueue._run, store.finish, message_es, retry_request or seen_questions"
       - "A new way to create a practice session"
+
+  - id: RCA-011
+    title: "Repeated generation calls against unavailable free endpoints"
+    severity: high
+    created: 2026-12-21
+    rca_file: docs/rca/RCA-011-generation-endpoints.md
+    guarded_files:
+      - app/llm/router.py
+      - app/generation/pipeline.py
+      - app/generation/practice_set.py
+      - app/practice/seeding.py
+      - app/practice/replenishment.py
+      - app/practice/replenish_schedule.py
+      - scripts/dev/generation_health.sql
+    invariants:
+      - "A free question 404 skips that endpoint temporarily without disabling review or writing"
+      - "A pool exhausted by 404 and 429 stops further slots and never adds an unapproved model"
+      - "Every sent attempt counts against budget and recovered endpoints can be retried"
+      - "No recent generation is unknown and bank hits do not establish provider health"
+    tests:
+      - tests/app/test_generation_reliability.py
+      - tests/app/test_question_generation_fallback.py
+      - tests/app/test_practice_api.py
+      - tests/app/test_generation_health.py
+      - tests/app/test_replenish_schedule.py
+    standard_rule: "Question engine section 8 and ADR-009"
+    review_triggers:
+      - "Changes to provider cooldown, routing, generation stops or health reporting"
