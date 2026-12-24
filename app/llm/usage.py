@@ -115,7 +115,7 @@ def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings
         return "daily request budget reached"
     if record["tier"] == "paid":
         if (not settings.allow_paid or not grant or record.get("authorization_id") != grant.authorization_id
-                or record["model_requested"] != settings.paid_model or not record.get("liability_usd")):
+                or not grant.permits(record, settings) or not record.get("liability_usd")):
             return "paid authorization unavailable"
         exposure = Decimal(str(usage["paid_exposure_usd"]))
         limit = Decimal(str(min(settings.max_usd_per_day, grant.max_usd_per_day)))

@@ -82,3 +82,9 @@ many came from the bank). A fully banked practice starts immediately.
   [ADR-011](ADR-011-validated-practice-sets.md),
   [ADR-013](ADR-013-student-practice-sessions.md)
 - Report: `docs/progress/task_T013_result.md`
+
+## Amendment for authorized bank replenishment
+
+[ADR-040](ADR-040-authorized-bank-routing.md) governs paid-first seeding
+under a claimed T055 grant, qualified independent role pools and shared
+batch ceilings. Free student routing and tutor release gates are unchanged.

@@ -269,8 +269,8 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
               extra: dict[str, Any] | None = None) -> tuple[int, int, str | None]:
     """Generate gap cells one at a time with the unchanged pipeline; link each accepted, non-duplicate item.
 
-    T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (the paid model is tried after the
-    free models, within the approval ceiling) and its final spend goes to `extra["paid"]`. Without it, a free
+    T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (qualified paid routes run first
+    within the approval ceiling) and its final spend goes to `extra["paid"]`. Without it, a free
     failure adds `extra["paid_option"]` (an offer to request approval, never an automatic switch).
     """
     client, usage_store, generation_store = llm_factory()
@@ -331,7 +331,7 @@ def _paid_option(client: Any, result: Any) -> dict[str, Any] | None:
     available = any(r.get("paid_available") for r in requests)
     reasons = sorted({reason for r in requests for a in r["attempts"] for reason in a.get("reasons", [])})
     return {"available": available, "requires_adult_approval": True,
-            "model": client.settings.paid_model if available else None, "free_failure": reasons[:5],
+            "model": client.settings.paid_anchor if available else None, "free_failure": reasons[:5],
             "next_step": ("python -m app.llm.paid estimate --subject <subject> --objective <objective>"
                           if available else "paid generation is disabled (OPENROUTER_ALLOW_PAID=false)")}
 

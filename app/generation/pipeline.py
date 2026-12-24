@@ -131,7 +131,7 @@ def verdict(det: dict[str, Any], solve: dict[str, Any], rubric: dict[str, int] |
 def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle, difficulty: str,
                  bank: list[dict[str, Any]] | None = None, practice_set_id: str | None = None,
                  gate: BudgetGate | None = None, paid: Any = None) -> GenerationOutcome:
-    """`paid` (T055) is a claimed PaidGrant: the paid model is then tried after the free models, within the
+    """`paid` (T055) is a claimed PaidGrant: authorized seeding uses paid-first routing within the
     approval ceiling. Validation, independent solve and review are unchanged for paid output."""
     labels = {"paid": paid, "subject": bundle.subject, "objective_code": bundle.objective_code}
     request_id = f"req-{uuid.uuid4().hex[:16]}"
@@ -175,6 +175,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
                              gen.final.provider, request_id)
         det = deterministic_check(item, bundle.records(), facts, bank)
 
+        independent = frozenset(filter(None, (gen.final.model_requested, gen.final.model_used)))
         solve: dict[str, Any] = {"performed": False}
         rubric: dict[str, int] | None = None
         if det["deterministic_status"] == "pass":
@@ -182,7 +183,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
                 solved = route(client, store, prompts.solve_messages(item), purpose="independent_solve",
                                max_tokens=SOLVE_MAX_TOKENS, request_id=request_id,
                                practice_set_id=practice_set_id, gate=gate,
-                               avoid=frozenset({gen.final.model_requested}), **labels)
+                               avoid=independent, exclude=independent if paid else frozenset(), **labels)
                 outcome.usage += solved.records
                 if solved.status == "ok":
                     chosen = parse_solve(solved.content)
@@ -191,7 +192,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
             reviewed = route(client, store, prompts.rubric_messages(bundle, item, difficulty), purpose="review",
                              max_tokens=RUBRIC_MAX_TOKENS, request_id=request_id,
                              practice_set_id=practice_set_id, gate=gate,
-                             avoid=frozenset({gen.final.model_requested}), **labels)
+                             avoid=independent, exclude=independent if paid else frozenset(), **labels)
             outcome.usage += reviewed.records
             if reviewed.status == "ok":
                 try:

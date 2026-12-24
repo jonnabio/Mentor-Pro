@@ -37,3 +37,11 @@ settings and T055 eligibility. Review both interrupted local test runs.
 Join request and monetary reservations in one admission transaction,
 settle authorization and ledger together, add monetary race and rollback
 tests using mocked transports, and rerun the full isolated ACE gate.
+
+## Phase 2 authorized routing
+
+1. Bind qualified role pools, price ceilings and a batch to the T055 estimate.
+2. Rank independent workflows and bound paid fallback inside the router.
+3. Charge shared batch exposure inside the daily reservation transaction.
+4. Test mocked routing, independent validation, concurrency and approval.
+5. Verify ACE and stop locally without live calls or integration.

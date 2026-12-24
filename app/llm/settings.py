@@ -6,9 +6,12 @@ and excluded from `repr`.
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from app.llm import paid_policy
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
@@ -75,6 +78,14 @@ class LlmSettings:
     # Local qualification only. No environment default or global reasoning switch.
     question_reasoning_off: tuple[str, ...] = ()
 
+    paid_policy: dict | None = field(default=None, repr=False)
+
+    @property
+    def paid_anchor(self) -> str | None:
+        if self.paid_policy:
+            return next((e["model"] for e in self.paid_policy["generation"] if e.get("qualification")), None)
+        return self.paid_model
+
     @classmethod
     def load(cls, env_file: Path = REPO_ROOT / ".env") -> "LlmSettings":
         """Environment variables override `.env`; missing key -> LlmConfigurationError."""
@@ -91,6 +102,7 @@ class LlmSettings:
                 api_key=api_key,
                 base_url=get("OPENROUTER_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
                 free_models=tuple(m.strip() for m in get("OPENROUTER_FREE_MODELS").split(",") if m.strip()),
+                paid_policy=paid_policy.parse(get("OPENROUTER_PAID_POLICY")),
                 paid_model=get("OPENROUTER_PAID_MODEL") or None,
                 allow_paid=_bool(get("OPENROUTER_ALLOW_PAID", "false")),
                 timeout_s=float(get("OPENROUTER_TIMEOUT_S", "60")),
@@ -121,6 +133,8 @@ class LlmSettings:
             raise LlmConfigurationError("OPENROUTER_BASE_URL must use https")
         if not 0 <= self.max_retries <= 5:
             raise LlmConfigurationError("OPENROUTER_MAX_RETRIES must be 0..5")
+        if not all(map(math.isfinite, (self.max_usd_per_day, self.paid_max_usd_per_operation))):
+            raise LlmConfigurationError("budget limits must be finite")
         if (self.timeout_s <= 0 or self.max_tokens <= 0 or self.max_requests_per_day < 0 or self.max_usd_per_day < 0
                 or self.paid_max_usd_per_operation < 0 or not 0 <= self.rate_limit_cooldown_s <= 3600):
             raise LlmConfigurationError("timeouts, token and budget limits must be positive")
@@ -138,7 +152,12 @@ class LlmSettings:
             raise LlmConfigurationError("OPENROUTER_QUESTION_GENERATION_MODELS lists a model excluded from generation")
         if not set(self.question_reasoning_off).issubset(self.question_generation_models):
             raise LlmConfigurationError("reasoning overrides require explicit question generation models")
-        if self.allow_paid and not self.paid_model:
+        if self.paid_policy is not None:
+            try:
+                paid_policy.validate(self.paid_policy)
+            except ValueError as exc:
+                raise LlmConfigurationError(str(exc)) from exc
+        if self.allow_paid and not self.paid_anchor:
             raise LlmConfigurationError("OPENROUTER_ALLOW_PAID=true requires OPENROUTER_PAID_MODEL")
         if self.management_key and self.management_key == self.api_key:
             raise LlmConfigurationError("OPENROUTER_MANAGEMENT_KEY must be a separate key")

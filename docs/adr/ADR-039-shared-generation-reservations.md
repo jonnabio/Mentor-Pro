@@ -57,3 +57,9 @@ disable setting is local to a qualification client and defaults to empty.
 
 Preserve ADR-014 eligibility, educational checks, report holds and exact
 practice sizes. See the [experiment](../progress/evaluations/EVAL-20261224-01.md).
+
+## Amendment for authorized bank replenishment
+
+[ADR-040](ADR-040-authorized-bank-routing.md) governs paid-first seeding
+under a claimed T055 grant, qualified independent role pools and shared
+batch ceilings. Free student routing and tutor release gates are unchanged.

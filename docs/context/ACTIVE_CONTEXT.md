@@ -1,5 +1,12 @@
 # Active Context: 2026-12-24 (RCA-011 open, T071/T073 Gate C pending)
 
+## Phase 2 authorized routing, December 24
+
+ADR-040 extends T055 with optional role pools and aggregate pilot limits.
+Only synthetic qualification data and mocked calls are in scope. No model
+is approved for live use here. Keep recurring paid work disabled pending
+a monthly limit decision. RCA-011 and T071/T073 Gate C remain open.
+
 ## Phase 1 reliability corrections, December 24
 
 PO direction favors economical paid models for authorized replenishment.

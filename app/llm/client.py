@@ -102,6 +102,7 @@ class ModelInfo:
     request_price: str = ""            # USD per request, when OpenRouter lists one (T055)
     reasoning_price: str = ""          # USD per internal reasoning token, when priced separately (T055)
 
+    canonical_slug: str | None = None
     reasoning_optional: bool = False
     reasoning_efforts: tuple[str, ...] | None = ()
 
@@ -112,7 +113,8 @@ class ModelInfo:
 
     @property
     def is_free(self) -> bool:
-        return _is_zero(self.prompt_price) and _is_zero(self.completion_price)
+        return all(_is_zero(value) for value in (self.prompt_price, self.completion_price,
+                                                self.request_price or "0", self.reasoning_price or "0"))
 
 
 @dataclass
@@ -215,7 +217,7 @@ class OpenRouterClient:
         response = self._request("GET", "/models")
         models = [
             ModelInfo(
-                id=m["id"],
+                id=m["id"], canonical_slug=m.get("canonical_slug"),
                 name=m.get("name", m["id"]),
                 context_length=m.get("context_length"),
                 prompt_price=str(m.get("pricing", {}).get("prompt", "")),

@@ -1,7 +1,7 @@
-"""Free-first model routing with budget enforcement (openrouter-model-routing skill, ADR-009).
+"""Grant-aware model routing with budget enforcement (openrouter-model-routing skill, ADR-009).
 
 Order: configured free models (if available), else discovered free models.
-T055: the paid model is never added automatically. It is tried last only when the
+T055: the paid model is never added automatically. Paid-first seeding requires that the
 caller passes a `PaidGrant` (an adult's operation-specific approval, app.llm.paid)
 and OPENROUTER_ALLOW_PAID=true; each paid attempt then reserves its worst-case cost
 against the approval ceiling and the daily USD budget. Without a grant an exhausted
@@ -24,6 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app.llm import paid_policy
 from app.llm.budget import BudgetGate
 from app.llm.cooldown import COOLDOWN, DEFAULT_COOLDOWN_S, ModelCooldown
 from app.llm.client import Attempt, AuthenticationError, OpenRouterClient, PaymentRequiredError, TransientError
@@ -153,8 +154,12 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
     result = RouteResult(status="exhausted")
     settings = client.settings
 
+    multi = bool(paid and paid.routes)
+    seed = (practice_set_id or "").startswith("seed-")
+    if paid and (practice_set_id or "").startswith("set-"):
+        return RouteResult(status="budget_blocked", message="paid student practice disabled")
     try:
-        free = listed_free(client, models) if models else free_candidates(client)
+        free = [] if multi else (listed_free(client, models) if models else free_candidates(client))
     except AuthenticationError as exc:
         return RouteResult(status="auth_error", message=str(exc))
     except TransientError as exc:
@@ -165,15 +170,35 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
     if purpose == "generation":
         # T012: some models are kept for blind solve and review but never generate questions.
         free = [m for m in free if m not in settings.generation_excluded_models]
+    if paid and exclude and not multi:
+        aliases = {m.id: m.canonical_slug or m.id for m in client.list_models()}
+        excluded_ids = {aliases.get(m, m) for m in exclude}
+        exclude = exclude.union(m for m, alias in aliases.items() if any(same_model(alias, x) for x in excluded_ids))
     free = [m for m in free if not any(same_model(m, x) for x in exclude)]
     free = [m for m in free if m not in avoid] + [m for m in free if m in avoid]
     plan: list[tuple[str, str, int | None]] = [(m, "free", max_tokens) for m in free]
-    paid_possible = bool(settings.allow_paid and settings.paid_model
-                         and not any(same_model(settings.paid_model, x) for x in exclude))
-    if paid is not None and paid_possible and paid.model == settings.paid_model and not paid.stopped:
-        plan.append((settings.paid_model, "paid", max_tokens))
+    paid_possible = bool(settings.allow_paid and (settings.paid_policy or (
+        settings.paid_model and not any(same_model(settings.paid_model, x) for x in exclude))))
+
+    def paid_key(model, provider):
+        return f"paid:{provider}|{settings.base_url}|{model}"
+
+    endpoints = {}
+    if paid is not None and paid_possible and not paid.stopped:
+        if multi and seed and paid.config == settings.paid_policy:
+            def cooling_now(model, provider):
+                return cooldown.remaining(paid_key(model, provider)) > 0
+
+            endpoints = {e["model"]: (e, price)
+                         for e, price in paid.candidates(client, purpose, exclude, cooling_now)}
+            plan = [(m, "paid", max_tokens) for m in endpoints]
+        elif not multi and not settings.paid_policy and paid.model == settings.paid_model:
+            legacy = (settings.paid_model, "paid", max_tokens)
+            plan.insert(0 if seed else len(plan), legacy)
     result.candidates = [m for m, _, _ in plan]
     if not plan:
+        if multi:
+            return RouteResult(status="endpoints_unavailable", message="no approved paid workflow available")
         if question_generation and models and unlisted:
             result.status = "endpoints_unavailable"
         result.paid_available = paid_possible and paid is None
@@ -196,7 +221,13 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         rate_key = model if settings.base_url == DEFAULT_BASE_URL else f"{settings.base_url}|{model}"
         question_key = f"question:{rate_key}"
         keys = (rate_key, question_key) if question_generation else (rate_key,)
-        ticket, blocked = cooldown.admit(*keys) if tier == "free" else (0, None)
+        entry, price = endpoints.get(model, (None, None))
+        if multi:
+            if tried >= paid_policy.MAX_ENDPOINTS:
+                break
+            rate_key = paid_key(model, entry["provider"])
+            keys = (rate_key,)
+        ticket, blocked = cooldown.admit(*keys) if tier == "free" or multi else (0, None)
         if blocked:
             (cooling if blocked == rate_key else missing).append(model)
             continue
@@ -207,7 +238,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             pending = Attempt(model, len(reservations) + 1, "error", 0, error_kind=PENDING)
             row = to_record(pending, ctx, tier, is_fallback)
             if tier == "paid":
-                if not paid.admit(gate, row, call_max_tokens, messages):
+                if not paid.admit(gate, row, call_max_tokens, messages, price):
                     return False
             elif not gate.acquire(row):
                 return False
@@ -229,8 +260,11 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                 _diagnose(attempt, record, call_max_tokens, escalated and tokens != max_tokens)
 
         try:
-            attempts = client.chat(model, messages, max_tokens=tokens, before_attempt=reserve,
-                                   extra_body=reasoning_body(client, model, purpose, question_generation))
+            extra = reasoning_body(client, model, purpose, question_generation) or {}
+            if tier == "paid":
+                extra["provider"] = paid_policy.provider_limits(price or paid.pricing,
+                                                                 entry["provider"] if entry else None)
+            attempts = client.chat(model, messages, max_tokens=tokens, before_attempt=reserve, extra_body=extra)
         except (AuthenticationError, PaymentRequiredError) as exc:
             for attempt in exc.attempts:
                 record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
@@ -245,18 +279,26 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             continue
 
         for attempt in attempts:
+            if paid is not None and attempt.status == "ok" and (
+                    (multi and (not attempt.model_used or paid_policy.identity(attempt.model_used)
+                                not in (entry["identity"], paid_policy.identity(model))))
+                    or any(same_model(attempt.model_used, x) for x in exclude)):
+                attempt.status, attempt.error_kind, attempt.failure_category = (
+                    "invalid_output", "model_mismatch", "invalid_output")
             record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
         final = attempts[-1]
         if final.status == "budget_blocked":
             return RouteResult(status="budget_blocked", candidates=result.candidates, records=result.records,
                                message=gate.refusal or "budget reached")
         if final.status == "ok" and final.content:
-            if tier == "free":
+            if tier == "free" or multi:
                 for key in keys:
                     cooldown.observe(key, ticket, 0)
             result.status, result.content, result.final, result.tier = "ok", final.content, final, tier
             return result
-        if final.status == "rate_limited" and tier == "free":
+        if multi and final.error_kind == "http_404":
+            cooldown.observe(rate_key, ticket, DEFAULT_COOLDOWN_S)
+        if final.status == "rate_limited" and (tier == "free" or multi):
             cooldown.observe(rate_key, ticket, max(final.retry_after_s or 0.0, settings.rate_limit_cooldown_s))
             if cooldown.remaining(rate_key):
                 limited.add(model)
@@ -281,7 +323,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         return result
     if cooling and not tried:
         result.status = "rate_limited"
-        result.message = f"every free model is rate limited (cooling down: {', '.join(cooling)})"
+        result.message = f"every candidate model is rate limited (cooling down: {', '.join(cooling)})"
         return result
     result.message = result.message or "all candidate models failed"
     if cooling:

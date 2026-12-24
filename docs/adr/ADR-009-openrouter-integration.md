@@ -233,3 +233,9 @@ increase paid access or choose a new model based on catalog uptime.
 
 - [ADR-004](ADR-004-web-app-stack.md), [ADR-008](ADR-008-practice-configuration-api.md)
 - Report: `docs/progress/task_T005_result.md`
+
+## Amendment for authorized bank replenishment
+
+[ADR-040](ADR-040-authorized-bank-routing.md) governs paid-first seeding
+under a claimed T055 grant, qualified independent role pools and shared
+batch ceilings. Free student routing and tutor release gates are unchanged.
