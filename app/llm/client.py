@@ -7,6 +7,7 @@ Every attempt produces an `Attempt` so the caller can record usage.
 
 from __future__ import annotations
 
+import math
 import random
 import time
 from collections.abc import Callable
@@ -20,6 +21,10 @@ from app.llm.settings import LlmSettings
 RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 MAX_BACKOFF_S = 30.0
 MODELS_CACHE_S = 3600.0
+
+
+def _valid_cost(value: Any) -> bool:
+    return type(value) in (int, float) and 0 <= value < math.inf
 
 
 class OpenRouterError(Exception):
@@ -97,6 +102,9 @@ class ModelInfo:
     request_price: str = ""            # USD per request, when OpenRouter lists one (T055)
     reasoning_price: str = ""          # USD per internal reasoning token, when priced separately (T055)
 
+    reasoning_optional: bool = False
+    reasoning_efforts: tuple[str, ...] | None = ()
+
     @property
     def is_text_chat(self) -> bool:
         """Accepts text and produces only text (excludes e.g. audio or image generators)."""
@@ -129,6 +137,9 @@ class Attempt:
     failure_category: str | None = None
     retry_after_s: float | None = None   # T064: the provider's Retry-After on a 429/5xx, in seconds
 
+    visible_chars: int | None = None
+    finish_reason: str | None = None
+
     def __post_init__(self) -> None:
         if self.failure_category is None and self.status != "ok":
             self.failure_category = failure_category(self.http_status, self.error_kind)
@@ -149,6 +160,16 @@ def reached_output_limit(choice: dict[str, Any], tokens_out: int | None, max_tok
     if str(choice.get("native_finish_reason") or "").lower() in NATIVE_LENGTH_REASONS:
         return True
     return choice.get("finish_reason") is None and tokens_out is not None and tokens_out >= max_tokens
+
+
+def _efforts(metadata: Any) -> tuple[str, ...] | None:
+    """OpenRouter: omitted means no effort control, explicit null accepts any gateway effort."""
+    if not isinstance(metadata, dict) or "supported_efforts" not in metadata:
+        return ()
+    values = metadata["supported_efforts"]
+    if values is None:
+        return None
+    return tuple(values) if isinstance(values, list) and all(isinstance(v, str) for v in values) else ()
 
 
 def _is_zero(price: Any) -> bool:
@@ -200,6 +221,8 @@ class OpenRouterClient:
                 prompt_price=str(m.get("pricing", {}).get("prompt", "")),
                 completion_price=str(m.get("pricing", {}).get("completion", "")),
                 supported_parameters=tuple(m.get("supported_parameters") or ()),
+                reasoning_optional=isinstance(m.get("reasoning"), dict) and m["reasoning"].get("mandatory") is False,
+                reasoning_efforts=_efforts(m.get("reasoning")),
                 input_modalities=tuple((m.get("architecture") or {}).get("input_modalities") or ("text",)),
                 output_modalities=tuple((m.get("architecture") or {}).get("output_modalities") or ("text",)),
                 request_price=str(m.get("pricing", {}).get("request", "") or ""),
@@ -307,13 +330,16 @@ class OpenRouterClient:
             reasoning_tokens=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
             generation_id=body.get("id"),
             content=content,
+            visible_chars=len(content.strip()) if isinstance(content, str) else (
+                0 if "content" in choice["message"] and content is None else None),
+            finish_reason=choice.get("finish_reason") or choice.get("native_finish_reason"),
         )
         if reached_output_limit(choice, attempt.tokens_out, max_tokens):
             # Cut off by max_tokens (often reasoning models): the answer is incomplete.
             attempt.status, attempt.error_kind, attempt.failure_category = "invalid_output", "truncated", "invalid_output"
         elif not (content or "").strip():
             attempt.status, attempt.error_kind, attempt.failure_category = "invalid_output", "empty", "invalid_output"
-        if isinstance(usage.get("cost"), (int, float)):
+        if _valid_cost(usage.get("cost")):
             attempt.cost_usd, attempt.cost_source = float(usage["cost"]), "provider_reported"
         elif attempt.generation_id:
             self._fill_cost_from_generation(attempt)
@@ -362,7 +388,7 @@ class OpenRouterClient:
                 return
             if response.status_code == 200:
                 data = (response.json() or {}).get("data") or {}
-                if isinstance(data.get("total_cost"), (int, float)):
+                if _valid_cost(data.get("total_cost")):
                     attempt.cost_usd, attempt.cost_source = float(data["total_cost"]), "generation_endpoint"
                     attempt.tokens_in = attempt.tokens_in if attempt.tokens_in is not None else data.get("tokens_prompt")
                     attempt.tokens_out = (attempt.tokens_out if attempt.tokens_out is not None

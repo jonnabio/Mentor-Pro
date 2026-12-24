@@ -1,4 +1,22 @@
-# Active Context: 2026-12-21 (generation incident, T071/T073 Gate C pending)
+# Active Context: 2026-12-24 (RCA-011 open, T071/T073 Gate C pending)
+
+## Phase 1 reliability corrections, December 24
+
+PO direction favors economical paid models for authorized replenishment.
+Stop broad free model searches. T055 still requires specific approval.
+ADR-039 covers atomic daily and operation reservations. RCA-011 remains
+open. Scheduler, eligibility and T071-T074 evidence remain unchanged.
+
+## Phase 3 handoff 2026-12-24
+
+- Branch `fix/free-generation-recovery` addresses stale cooldown outcomes,
+  shared UTC reservations and safe telemetry. See ADR-039 and RCA-011.
+- [Free screen](../progress/evaluations/EVAL-20261224-01.md) used seven
+  chat requests and three catalog reads. No model qualified. No production
+  changes, new student activity or tutor decisions by the agent.
+- Keep the incident open until genuine generated practices complete.
+  Preserve free-only operation, paused scheduler and eligibility off.
+  T071 and T073 remain pending. All prior acceptance qualifications stand.
 
 ## Incident handoff 2026-12-21
 

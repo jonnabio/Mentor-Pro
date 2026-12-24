@@ -34,6 +34,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_CEILING
 from typing import Any, Callable
 
 PENDING_LIMIT = 3                      # no unbounded pending authorization requests
@@ -63,7 +64,7 @@ def _price(value: str) -> float | None:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return number if number >= 0 else None   # OpenRouter lists variable-price routers as -1
+    return number if math.isfinite(number) and number >= 0 else None   # OpenRouter lists variable-price routers as -1
 
 
 # ---------------------------------------------------------------- pricing, balance, estimate
@@ -151,7 +152,10 @@ def purpose_max_tokens(settings: Any) -> dict[str, int]:
 
 def call_ceiling(pricing: Pricing, input_tokens: int, max_tokens: int) -> float:
     """Worst-case USD of one HTTP attempt: estimated input plus the full output allowance."""
-    return input_tokens * pricing.prompt + max_tokens * pricing.output + pricing.request
+    total = (input_tokens * Decimal(str(pricing.prompt)) + max_tokens * Decimal(str(pricing.output))
+             + Decimal(str(pricing.request)))
+    # Both PostgreSQL ledgers use eight decimal places. Never round a hold down.
+    return float(total.quantize(Decimal("0.00000001"), rounding=ROUND_CEILING))
 
 
 def estimate(settings: Any, pricing: Pricing | None, pricing_problem: str | None, profile: dict[str, dict],
@@ -206,6 +210,8 @@ _LIVE = ("pending", "approved", "in_use")
 
 class MemoryAuthorizationStore:
     """Same contract as AuthorizationStore, for tests (one lock makes every transition atomic)."""
+
+    backend = "memory"
 
     def __init__(self, clock: Callable[[], datetime] = _now):
         self.rows: dict[str, dict[str, Any]] = {}
@@ -286,6 +292,8 @@ class MemoryAuthorizationStore:
 class AuthorizationStore:
     """PostgreSQL store; every transition is one conditional UPDATE, so concurrent processes cannot both win."""
 
+    backend = "postgres"
+
     def __init__(self, url: str):
         import psycopg
         from psycopg.rows import dict_row
@@ -353,19 +361,32 @@ class AuthorizationStore:
 
     def reserve(self, auth_id: str, amount: float, daily_headroom: float) -> bool:
         with self._connect() as conn:
-            return conn.execute(
-                "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd + %(a)s WHERE authorization_id = %(id)s "
-                "AND status = 'in_use' AND expires_at > now() AND spent_usd + reserved_usd + %(a)s <= ceiling_usd "
-                "AND reserved_usd + %(a)s <= %(day)s", {"a": amount, "id": auth_id, "day": daily_headroom}
-            ).rowcount == 1
+            return self.reserve_on(conn, auth_id, amount, daily_headroom)
+
+    @staticmethod
+    def reserve_on(conn, auth_id: str, amount: float, daily_headroom: float, model: str | None = None) -> bool:
+        """Use the caller's transaction when admission also inserts a usage row."""
+        return conn.execute(
+            "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd + %(a)s WHERE authorization_id = %(id)s "
+            "AND status = 'in_use' AND expires_at > clock_timestamp() AND model = COALESCE(%(model)s, model) "
+            "AND spent_usd + reserved_usd + %(a)s <= ceiling_usd AND reserved_usd + %(a)s <= %(day)s",
+            {"a": Decimal(str(amount)), "id": auth_id, "day": Decimal(str(daily_headroom)), "model": model}
+        ).rowcount == 1
 
     def settle(self, auth_id: str, reserved: float, actual: float | None) -> None:
         with self._connect() as conn:
-            conn.execute(
-                "UPDATE llm.paid_authorization SET reserved_usd = GREATEST(0, reserved_usd - %(r)s), "
-                "spent_usd = spent_usd + %(s)s, unknown_cost_calls = unknown_cost_calls + %(u)s "
-                "WHERE authorization_id = %(id)s",
-                {"r": reserved, "s": reserved if actual is None else actual, "u": int(actual is None), "id": auth_id})
+            self.settle_on(conn, auth_id, reserved, actual)
+
+    @staticmethod
+    def settle_on(conn, auth_id: str, reserved: float, actual: float | None) -> None:
+        changed = conn.execute(
+            "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd - %(r)s, "
+            "spent_usd = spent_usd + %(s)s, unknown_cost_calls = unknown_cost_calls + %(u)s "
+            "WHERE authorization_id = %(id)s AND reserved_usd >= %(r)s",
+            {"r": Decimal(str(reserved)), "s": Decimal(str(reserved if actual is None else actual)),
+             "u": int(actual is None), "id": auth_id})
+        if changed.rowcount != 1:
+            raise PaidRefused("Missing authorization reservation")
 
     def finish(self, auth_id: str, status: str, reason: str | None) -> None:
         with self._connect() as conn:
@@ -447,6 +468,23 @@ class PaidGrant:
     stopped: str | None = None
     calls: int = 0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def admit(self, gate, row: dict[str, Any], max_tokens: int, messages: list[dict[str, str]]) -> bool:
+        """Reserve the operation and the day together. No provider I/O inside the lock."""
+        with self._lock:
+            if self.stopped or row["authorization_id"] != self.authorization_id or row["model_requested"] != self.model:
+                gate.refusal = "paid authorization unavailable"
+                return False
+            # Do not rely on a small historical average for an unusually long current prompt.
+            estimate = self.input_max.get(row["purpose"], max(self.input_max.values()))
+            wire_bytes = len(json.dumps(messages, ensure_ascii=False).encode("utf-8"))
+            row["liability_usd"] = call_ceiling(self.pricing, max(estimate, wire_bytes), max_tokens)
+            if not gate.acquire(row, self):
+                if gate.refusal == "authorization_ceiling":
+                    self.stopped = "authorization_ceiling"
+                return False
+            self.calls += 1
+            return True
 
     def reserve(self, purpose: str, max_tokens: int) -> float | None:
         """Reserve the worst-case cost of one attempt, or None (ceiling, daily budget or a stop reached)."""

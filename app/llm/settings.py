@@ -72,6 +72,8 @@ class LlmSettings:
     # T055: optional administrator management key, read-only use for GET /credits; never logged or returned.
     management_key: str = field(default="", repr=False)
     app_title: str = "Mentor Pro"
+    # Local qualification only. No environment default or global reasoning switch.
+    question_reasoning_off: tuple[str, ...] = ()
 
     @classmethod
     def load(cls, env_file: Path = REPO_ROOT / ".env") -> "LlmSettings":
@@ -134,6 +136,8 @@ class LlmSettings:
             raise LlmConfigurationError("OPENROUTER_QUESTION_GENERATION_MODELS lists a model twice")
         if set(self.question_generation_models) & set(self.generation_excluded_models):
             raise LlmConfigurationError("OPENROUTER_QUESTION_GENERATION_MODELS lists a model excluded from generation")
+        if not set(self.question_reasoning_off).issubset(self.question_generation_models):
+            raise LlmConfigurationError("reasoning overrides require explicit question generation models")
         if self.allow_paid and not self.paid_model:
             raise LlmConfigurationError("OPENROUTER_ALLOW_PAID=true requires OPENROUTER_PAID_MODEL")
         if self.management_key and self.management_key == self.api_key:

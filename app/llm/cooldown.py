@@ -23,6 +23,29 @@ class ModelCooldown:
         self._clock = clock
         self._lock = threading.Lock()
         self._until: dict[str, float] = {}
+        self._serial = 0
+        self._last: dict[str, int] = {}
+
+    def admit(self, *keys: str) -> tuple[int, str | None]:
+        """Issue an ordered ticket for one model invocation (including its bounded HTTP retries)."""
+        with self._lock:
+            now = self._clock()
+            for key in keys:
+                if self._until.get(key, 0) > now:
+                    return 0, key
+            self._serial += 1
+            return self._serial, None
+
+    def observe(self, key: str, ticket: int, seconds: float) -> None:
+        """Latest admitted definitive outcome wins per key. Success (zero) clears stale failure."""
+        with self._lock:
+            if ticket <= self._last.get(key, 0):
+                return
+            self._last[key] = ticket
+            if seconds > 0:
+                self._until[key] = self._clock() + min(seconds, MAX_COOLDOWN_S)
+            else:
+                self._until.pop(key, None)
 
     def start(self, model: str, seconds: float) -> None:
         """Skip `model` for `seconds` (bounded); a longer existing cooldown is kept."""
@@ -41,6 +64,7 @@ class ModelCooldown:
     def clear(self) -> None:
         with self._lock:
             self._until.clear()
+            self._last.clear()
 
 
 COOLDOWN = ModelCooldown()  # shared by every router call in the process

@@ -1,5 +1,28 @@
 # RCA-011 Free generation endpoints unavailable
 
+**Open** pending genuine end-to-end production recovery. No model change
+or deployment is authorized by this record.
+
+## Reliability corrections, Phase 1
+
+Concurrent callers previously checked daily exposure independently.
+ADR-039 coordinates each T055 operation hold with its daily ledger row.
+Simulated transports exercise both ceilings across independent processes,
+including rollback, retries and unknown costs. Provider recovery remains
+unverified.
+
+## Phase 3 corrections, December 24
+
+[ADR-039](../adr/ADR-039-shared-generation-reservations.md) defines
+ordered cooldown outcomes and atomic per-send ledger reservations.
+A mixed 404 and 429 set stops without consuming all slot retries.
+A free question response cut off before any visible content suppresses
+that route temporarily. A partial visible response retains the existing
+single bounded increase. The health query now groups attempts by source.
+Use the [experiment record](../progress/evaluations/EVAL-20261224-01.md)
+for the limits of the evidence. The reliability changes do not qualify
+a replacement provider.
+
 ## Incident and evidence
 
 On 2026-12-21 at 21:05:55 to 21:08:54 UTC, seven size-five sessions

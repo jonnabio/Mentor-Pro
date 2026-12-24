@@ -202,6 +202,8 @@ consent.
 
 ### Amendment proposed 2026-12-21 (RCA-011)
 
+ADR-039 refines the concurrency rules below.
+
 A 404 from a free question completion suppresses that model for five minutes
 in the local worker. Treat it as temporary and scoped to question generation.
 Review, solving and writing keep their own routing. Preserve the existing 429

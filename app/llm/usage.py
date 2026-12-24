@@ -6,15 +6,18 @@ A missing cost is NULL with cost_source = 'missing' — never assumed to be zero
 
 from __future__ import annotations
 
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
 
 from app.llm.client import Attempt
+from app.llm.settings import LlmSettings
 
 SCHEMA_SQL = """
 CREATE SCHEMA IF NOT EXISTS llm;
@@ -104,6 +107,30 @@ def blocked_record(model: str, ctx: UsageContext, tier: str, is_fallback: bool, 
     return to_record(Attempt(model, attempt, "budget_blocked", 0, error_kind="budget"), ctx, tier, is_fallback)
 
 
+PENDING = "reservation_pending"
+
+
+def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings, grant: Any = None) -> str | None:
+    if usage["requests"] >= settings.max_requests_per_day:
+        return "daily request budget reached"
+    if record["tier"] == "paid":
+        if (not settings.allow_paid or not grant or record.get("authorization_id") != grant.authorization_id
+                or record["model_requested"] != settings.paid_model or not record.get("liability_usd")):
+            return "paid authorization unavailable"
+        exposure = Decimal(str(usage["paid_exposure_usd"]))
+        limit = Decimal(str(min(settings.max_usd_per_day, grant.max_usd_per_day)))
+        if usage["paid_unknown"] or exposure + Decimal(str(record["liability_usd"])) > limit:
+            return "paid fallback blocked by the daily USD budget"
+    return None
+
+
+def _actual(record: dict[str, Any]) -> float | None:
+    # T055: authentication and payment refusals are sent but not charged.
+    if record["error_kind"] in ("http_401", "http_402"):
+        return 0.0
+    return record["cost_usd"]
+
+
 class UsageStore:
     """PostgreSQL-backed store. Use MemoryUsageStore in tests that need no database."""
 
@@ -123,27 +150,72 @@ class UsageStore:
     def _connect(self) -> psycopg.Connection:
         return psycopg.connect(self.url, row_factory=dict_row, autocommit=True)
 
-    def add(self, record: dict[str, Any]) -> None:
-        # Unmigrated database: T055 fields are dropped, so the row is exactly what earlier images wrote.
+    def _insert(self, conn, record):
         columns = [c for c in record if c in self.columns]
+        conn.execute(
+            f"INSERT INTO llm.usage_record ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})",
+            [record[c] for c in columns],
+        )
+
+    def add(self, record: dict[str, Any]) -> None:
         with self._connect() as conn:
-            conn.execute(
-                f"INSERT INTO llm.usage_record ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(columns))})",
-                [record[c] for c in columns],
-            )
+            self._insert(conn, record)
+
+    def reserve(self, record: dict[str, Any], settings: LlmSettings, grant: Any = None) -> str | None:
+        # Separate statements under READ COMMITTED: the count sees the preceding holder's commit.
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            conn.execute("SELECT pg_advisory_xact_lock(4047, -11)")
+            stamp = conn.execute("SELECT clock_timestamp() AS stamp").fetchone()["stamp"]
+            reason = refusal(self._today(conn, stamp), record, settings, grant)
+            if reason:
+                return reason
+            if record["tier"] == "paid":
+                if not self.migrated or getattr(grant.store, "backend", None) != "postgres":
+                    return "paid authorization unavailable"
+                # Daily exposure already includes in-flight attempts. The authorization row
+                # checks its own ceiling without subtracting those same holds twice.
+                if not grant.store.reserve_on(conn, grant.authorization_id, record["liability_usd"],
+                                              settings.max_usd_per_day, grant.model):
+                    return "authorization_ceiling"
+            record["started_at"] = stamp.astimezone(timezone.utc).isoformat()
+            self._insert(conn, record)
+        return None
+
+    def complete(self, record: dict[str, Any], grant: Any = None) -> None:
+        # Never move a charge across UTC midnight. An interrupted write leaves a counted reservation.
+        columns = [c for c in record if c in self.columns and c not in ("call_id", "started_at")]
+        assignments = ", ".join(f"{c} = %s" for c in columns)
+        with self._connect() as conn, conn.transaction():
+            if record["tier"] == "paid":
+                charge = conn.execute(
+                    "SELECT liability_usd FROM llm.usage_record WHERE call_id = %s AND error_kind = %s "
+                    "AND authorization_id = %s FOR UPDATE", (record["call_id"], PENDING, grant.authorization_id)
+                ).fetchone()
+                if not charge:
+                    raise RuntimeError("missing or settled paid reservation")
+                grant.store.settle_on(conn, grant.authorization_id, charge["liability_usd"], _actual(record))
+            changed = conn.execute(
+                f"UPDATE llm.usage_record SET {assignments} WHERE call_id = %s AND error_kind = %s",
+                [record[c] for c in columns] + [record["call_id"], PENDING])
+            if changed.rowcount != 1:
+                raise RuntimeError("missing or settled usage reservation")
 
     def today(self) -> dict[str, Any]:
-        """Sent requests, paid spend (USD) and paid calls with unknown cost, for the current UTC day."""
         with self._connect() as conn:
-            row = conn.execute(
-                """SELECT COUNT(*) FILTER (WHERE status <> 'budget_blocked') AS requests,
-                          COALESCE(SUM(cost_usd) FILTER (WHERE tier = 'paid'), 0) AS paid_usd,
-                          COALESCE(SUM(COALESCE(cost_usd, {liability}, 0))
-                                   FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked'), 0) AS paid_exposure,
-                          COUNT(*) FILTER (WHERE tier = 'paid' AND status = 'ok' AND cost_usd IS NULL) AS paid_unknown
-                   FROM llm.usage_record WHERE started_at >= date_trunc('day', now() AT TIME ZONE 'UTC')
-                         AT TIME ZONE 'UTC'""".format(liability="liability_usd" if self.migrated else "NULL")
-            ).fetchone()
+            return self._today(conn, conn.execute("SELECT clock_timestamp() AS stamp").fetchone()["stamp"])
+
+    def _today(self, conn, stamp):
+        row = conn.execute(
+            """SELECT COUNT(*) FILTER (WHERE status <> 'budget_blocked') AS requests,
+                      COALESCE(SUM(cost_usd) FILTER (WHERE tier = 'paid'), 0) AS paid_usd,
+                      COALESCE(SUM(COALESCE(cost_usd, {liability}, 0))
+                               FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked'), 0) AS paid_exposure,
+                      COUNT(*) FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked' AND cost_usd IS NULL
+                                       AND (status = 'ok' OR {liability} IS NULL)) AS paid_unknown
+               FROM llm.usage_record WHERE started_at >= date_trunc('day', %s::timestamptz AT TIME ZONE 'UTC')
+                     AT TIME ZONE 'UTC'""".format(liability="liability_usd" if self.migrated else "NULL"), (stamp,)
+        ).fetchone()
         return {"requests": row["requests"], "paid_usd": float(row["paid_usd"]),
                 "paid_exposure_usd": float(row["paid_exposure"]), "paid_unknown": row["paid_unknown"]}
 
@@ -178,6 +250,30 @@ class MemoryUsageStore:
 
     def __init__(self) -> None:
         self.records: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
+
+    def reserve(self, record: dict[str, Any], settings: LlmSettings, grant: Any = None) -> str | None:
+        with self._lock:
+            reason = refusal(self.today(), record, settings, grant)
+            if reason:
+                return reason
+            if record["tier"] == "paid":
+                if getattr(grant.store, "backend", None) != "memory":
+                    return "paid authorization unavailable"
+                if not grant.store.reserve(grant.authorization_id, record["liability_usd"], settings.max_usd_per_day):
+                    return "authorization_ceiling"
+            self.records.append(dict(record))
+            return None
+
+    def complete(self, record: dict[str, Any], grant: Any = None) -> None:
+        with self._lock:
+            for i, pending in enumerate(self.records):
+                if pending["call_id"] == record["call_id"] and pending["error_kind"] == PENDING:
+                    if record["tier"] == "paid":
+                        grant.settle(pending["liability_usd"], _actual(record))
+                    self.records[i] = record
+                    return
+            raise RuntimeError("missing or settled usage reservation")
 
     def add(self, record: dict[str, Any]) -> None:
         self.records.append(record)
@@ -189,7 +285,8 @@ class MemoryUsageStore:
             "requests": len(sent),
             "paid_usd": sum(r["cost_usd"] or 0 for r in paid),
             "paid_exposure_usd": sum(paid_exposure(r) for r in paid),
-            "paid_unknown": sum(1 for r in paid if r["status"] == "ok" and r["cost_usd"] is None),
+            "paid_unknown": sum(1 for r in paid if r["status"] != "budget_blocked" and r["cost_usd"] is None
+                                and (r["status"] == "ok" or r.get("liability_usd") is None)),
         }
 
     def token_profile(self, days: int) -> dict[str, dict[str, float]]:

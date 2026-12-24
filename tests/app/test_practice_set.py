@@ -256,7 +256,7 @@ def test_budget_gate_is_atomic_under_threads():
 
     def worker():
         start.wait()
-        granted.append(gate.acquire("free"))
+        granted.append(gate.acquire({"tier": "free", "status": "error"}))
 
     threads = [threading.Thread(target=worker) for _ in range(40)]
     for t in threads:

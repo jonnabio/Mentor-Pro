@@ -17,6 +17,9 @@ writing keeps its single bounded request), through the same budget gate.
 
 from __future__ import annotations
 
+import json
+import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -24,14 +27,16 @@ from typing import Any, Protocol
 from app.llm.budget import BudgetGate
 from app.llm.cooldown import COOLDOWN, DEFAULT_COOLDOWN_S, ModelCooldown
 from app.llm.client import Attempt, AuthenticationError, OpenRouterClient, PaymentRequiredError, TransientError
-from app.llm.settings import GENERATION_MAX_TOKENS_MAX
-from app.llm.usage import UsageContext, to_record
+from app.llm.settings import DEFAULT_BASE_URL, GENERATION_MAX_TOKENS_MAX, LlmSettings
+from app.llm.usage import PENDING, UsageContext, to_record
 
 AUTO_FREE_LIMIT = 3  # discovered free models tried when none are configured
 
 
 class Store(Protocol):
     def add(self, record: dict[str, Any]) -> None: ...
+    def reserve(self, record: dict[str, Any], settings: LlmSettings, grant: Any = None) -> str | None: ...
+    def complete(self, record: dict[str, Any], grant: Any = None) -> None: ...
     def today(self) -> dict[str, Any]: ...
 
 
@@ -73,17 +78,59 @@ def listed_free(client: OpenRouterClient, models: tuple[str, ...]) -> list[str]:
     return [m for m in models if m in usable]
 
 
-def supports(client: OpenRouterClient, model: str, parameter: str) -> bool:
-    info = next((m for m in client.list_models() if m.id == model), None)
-    return info is not None and parameter in info.supported_parameters
-
-
-def reasoning_body(client: OpenRouterClient, model: str, purpose: str) -> dict[str, Any] | None:
-    """Reduced reasoning for question generation only, and only for models that list `reasoning`."""
+def reasoning_body(client: OpenRouterClient, model: str, purpose: str,
+                   question: bool = False) -> dict[str, Any] | None:
+    """Only send a question override if the exact free model advertises that control."""
     effort = client.settings.generation_reasoning_effort
-    if purpose != "generation" or not effort or not supports(client, model, "reasoning"):
+    disable = question and model in client.settings.question_reasoning_off
+    if purpose != "generation" or not (effort or disable):
+        return None
+    info = next((m for m in client.list_models() if m.id == model), None)
+    if not info or "reasoning" not in info.supported_parameters:
+        return None
+    if disable:
+        if info.is_free and info.reasoning_optional and model in client.settings.question_generation_models:
+            return {"reasoning": {"enabled": False}}
+        return None
+    if question and info.reasoning_efforts is not None and effort not in info.reasoning_efforts:
         return None
     return {"reasoning": {"effort": effort}}
+
+
+def _diagnose(attempt: Attempt, record: dict[str, Any], limit: int, expanded: bool) -> None:
+    """Allowlisted metadata only. Never serialize an Attempt, prompt or provider error body."""
+    def identifier(value):
+        if value is None:
+            return None
+        if (isinstance(value, str) and not value.startswith(("sk-", "Bearer ", "ghp_"))
+                and re.fullmatch(r"[A-Za-z0-9_./: ~+-]{1,120}", value)):
+            return value
+        return "other"
+
+    source = record["practice_set_id"] or ""
+    finish = attempt.finish_reason
+    if finish is not None and finish not in ("length", "max_tokens", "model_length", "stop", "end_turn",
+                                             "max_output_tokens", "content_filter", "tool_calls"):
+        finish = "other"
+
+    def tokens(value):
+        return value if type(value) is int and value >= 0 else None
+
+    fields = {
+        "purpose": record["purpose"], "cost_usd": record["cost_usd"], "cost_source": record["cost_source"],
+        "liability_usd": record["liability_usd"],
+        "model": identifier(attempt.model_requested), "resolved": identifier(attempt.model_used),
+        "provider": identifier(attempt.provider), "source": "background" if source.startswith("seed-")
+        else "interactive" if source.startswith("set-") else "standalone",
+        "input": tokens(attempt.tokens_in), "output": tokens(attempt.tokens_out),
+        "reasoning": tokens(attempt.reasoning_tokens),
+        "visible_chars": attempt.visible_chars, "finish": finish, "limit": limit,
+        "latency_ms": attempt.latency_ms, "http": attempt.http_status, "error": attempt.error_kind,
+        "category": attempt.failure_category, "outcome": attempt.status, "attempt": attempt.attempt,
+        "fallback": record["is_fallback"], "expanded": expanded, "tier": record["tier"],
+        "charged_requests": int(attempt.status != "budget_blocked"), "call_id": record["call_id"],
+    }
+    logging.getLogger("uvicorn.error.mentor_pro.generation").info("generation_attempt %s", json.dumps(fields))
 
 
 def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]], purpose: str,
@@ -140,55 +187,53 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
     gate = gate or BudgetGate(store, settings)
     cooling: list[str] = []
     missing = []
+    limited: set[str] = set()
     tried = 0
     escalated = False
     for index, (model, tier, tokens) in enumerate(plan):  # the plan may grow by one truncation retry
         is_fallback = index > 0
         call_max_tokens = tokens or settings.max_tokens
-        if tier == "free" and cooldown.remaining(model) > 0:
-            cooling.append(model)   # T064: recently rate limited; no request is sent
-            continue
-        # Isolate chat 404s to question generation. A different purpose may still work.
-        missing_key = f"question-404:{model}"
-        if tier == "free" and question_generation and cooldown.remaining(missing_key):
-            missing.append(model)
+        rate_key = model if settings.base_url == DEFAULT_BASE_URL else f"{settings.base_url}|{model}"
+        question_key = f"question:{rate_key}"
+        keys = (rate_key, question_key) if question_generation else (rate_key,)
+        ticket, blocked = cooldown.admit(*keys) if tier == "free" else (0, None)
+        if blocked:
+            (cooling if blocked == rate_key else missing).append(model)
             continue
         tried += 1
-        reserved = [0]
-        holds: list[float] = []  # paid only: worst-case USD reserved for each sent attempt, in order
+        reservations = []
 
         def reserve(tier: str = tier) -> bool:
+            pending = Attempt(model, len(reservations) + 1, "error", 0, error_kind=PENDING)
+            row = to_record(pending, ctx, tier, is_fallback)
             if tier == "paid":
-                amount = paid.reserve(purpose, call_max_tokens)
-                if amount is None:
-                    gate.refusal = "paid authorization ceiling or daily USD budget reached"
+                if not paid.admit(gate, row, call_max_tokens, messages):
                     return False
-                if not gate.acquire(tier):
-                    paid.settle(amount, 0.0)  # never sent
-                    return False
-                holds.append(amount)
-            elif not gate.acquire(tier):
+            elif not gate.acquire(row):
                 return False
-            reserved[0] += 1
+            reservations.append(row)
             return True
+
+        def record_attempt(attempt: Attempt, record: dict[str, Any]) -> None:
+            if attempt.status == "budget_blocked":
+                store.add(record)
+            else:
+                pending = reservations[attempt.attempt - 1]
+                record.update(call_id=pending["call_id"], started_at=pending["started_at"])
+                if tier == "paid":
+                    record["liability_usd"] = (0.0 if attempt.http_status in (401, 402)
+                                               else pending["liability_usd"])
+                store.complete(record, paid if tier == "paid" else None)
+            result.records.append(record)
+            if purpose in ("generation", "independent_solve", "review", "repair"):
+                _diagnose(attempt, record, call_max_tokens, escalated and tokens != max_tokens)
 
         try:
             attempts = client.chat(model, messages, max_tokens=tokens, before_attempt=reserve,
-                                   extra_body=reasoning_body(client, model, purpose))
+                                   extra_body=reasoning_body(client, model, purpose, question_generation))
         except (AuthenticationError, PaymentRequiredError) as exc:
-            sent = list(exc.attempts)   # every request of this call was sent: record each one
-            for number, attempt in enumerate(sent):
-                record = to_record(attempt, ctx, tier, is_fallback)
-                if tier == "paid" and number < len(holds):
-                    # A 401/402 response is not a charged completion; earlier retries keep their liability.
-                    record["liability_usd"] = 0.0 if attempt is exc.attempt else holds[number]
-                store.add(record)
-                result.records.append(record)
-            if tier == "paid" and holds:
-                for amount in holds[:-1]:   # earlier retries of this call: cost unknown, counted in full
-                    paid.settle(amount, None)
-                paid.settle(holds[-1], 0.0)
-            gate.settle(reserved[0], reserved[0] if tier == "paid" else 0)
+            for attempt in exc.attempts:
+                record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
             if isinstance(exc, AuthenticationError):
                 return RouteResult(status="auth_error", candidates=result.candidates, records=result.records,
                                    message=str(exc))
@@ -199,44 +244,39 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                                    message=f"{exc}; paid generation stopped, nothing purchased")
             continue
 
-        sent_index = 0
         for attempt in attempts:
-            record = to_record(attempt, ctx, tier, is_fallback)
-            if tier == "paid" and attempt.status != "budget_blocked":
-                # The worst-case reservation stays on the record as the daily-budget liability until the
-                # actual cost is known (paid_exposure); it is never added to a known cost.
-                record["liability_usd"] = holds[sent_index]
-                sent_index += 1
-            store.add(record)
-            result.records.append(record)
-        if tier == "paid":
-            sent = [a for a in attempts if a.status != "budget_blocked"]
-            for amount, attempt in zip(holds, sent):
-                paid.settle(amount, attempt.cost_usd)  # None (unknown) is counted at the full reservation
-        gate.settle(reserved[0], reserved[0] if tier == "paid" else 0)
+            record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
         final = attempts[-1]
         if final.status == "budget_blocked":
             return RouteResult(status="budget_blocked", candidates=result.candidates, records=result.records,
                                message=gate.refusal or "budget reached")
         if final.status == "ok" and final.content:
+            if tier == "free":
+                for key in keys:
+                    cooldown.observe(key, ticket, 0)
             result.status, result.content, result.final, result.tier = "ok", final.content, final, tier
             return result
-        if tier == "free" and question_generation and final.error_kind == "http_404":
-            cooldown.start(missing_key, DEFAULT_COOLDOWN_S)
-            missing.append(model)
         if final.status == "rate_limited" and tier == "free":
-            cooldown.start(model, max(final.retry_after_s or 0.0, settings.rate_limit_cooldown_s))
-        if (truncation_retry and final.error_kind == "truncated" and tier == "free" and not escalated
-                and call_max_tokens < GENERATION_MAX_TOKENS_MAX):
+            cooldown.observe(rate_key, ticket, max(final.retry_after_s or 0.0, settings.rate_limit_cooldown_s))
+            if cooldown.remaining(rate_key):
+                limited.add(model)
+        empty_cutoff = final.error_kind == "truncated" and final.visible_chars == 0
+        if tier == "free" and question_generation and (final.error_kind == "http_404" or empty_cutoff):
+            # Never double the cap for a reply with no visible answer. Continue to qualified fallbacks.
+            cooldown.observe(question_key, ticket, DEFAULT_COOLDOWN_S)
+            if cooldown.remaining(question_key):
+                missing.append(model)
+        elif (truncation_retry and final.error_kind == "truncated" and tier == "free" and not escalated
+              and call_max_tokens < GENERATION_MAX_TOKENS_MAX):
             # T064: one retry of the same model with a larger output limit; other models keep their order.
             escalated = True
             plan.insert(index + 1, (model, tier, min(GENERATION_MAX_TOKENS_MAX, call_max_tokens * 2)))
-    # A mixed 404/429 pool is exhausted even when the 404 model was tried this round.
+    # Includes mixed 404, blank cutoff and 429 pools, even when a model was tried this round.
     # Keep ordinary retries for timeouts, 5xx, and other transient failures.
-    if missing and all(tier == "free" and (m in missing or cooldown.remaining(m) > 0)
+    if missing and all(tier == "free" and (m in missing or m in cooling or m in limited)
                        for m, tier, _ in plan):
         result.status = "endpoints_unavailable"
-        result.message = "no generation endpoint available (HTTP 404: " + ", ".join(missing) + ")"
+        result.message = "no generation endpoint available (suppressed: " + ", ".join(missing) + ")"
         result.paid_available = paid is None and paid_possible
         return result
     if cooling and not tried:

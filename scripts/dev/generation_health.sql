@@ -24,8 +24,13 @@ SELECT CASE WHEN sessions = 0 THEN 'UNKNOWN'
             ELSE 'OK' END AS generation_health, totals.*
 FROM totals;
 
-SELECT model_requested, status, error_kind, count(*) AS calls, max(started_at) AS latest
+-- Distinguish background traffic and unlinked calls. Provisional reservations are
+-- counted conservatively but are not proof that an HTTP request was delivered.
+SELECT CASE WHEN practice_set_id LIKE 'seed-%' THEN 'background'
+            WHEN practice_set_id LIKE 'set-%' THEN 'interactive'
+            ELSE 'unlinked' END AS source,
+       model_requested, status, error_kind, count(*) AS records, max(started_at) AS latest
 FROM llm.usage_record
 WHERE started_at >= now() - interval '1 hour' AND purpose = 'generation'
-GROUP BY model_requested, status, error_kind ORDER BY latest DESC;
+GROUP BY 1, model_requested, status, error_kind ORDER BY latest DESC;
 ROLLBACK;

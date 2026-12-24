@@ -27,3 +27,14 @@ def test_health_excludes_bank_only_and_stale_sessions(status, reason, bank, age,
         conn.execute("SET TRANSACTION READ ONLY")
         result = conn.execute(query.replace("practice.session", row), (status, reason, bank, age))
         assert result.fetchone()[0] == health
+
+
+def test_attempt_metrics_separate_background_traffic():
+    query = SQL[SQL.index("SELECT CASE WHEN practice_set_id"):SQL.index("ROLLBACK;")]
+    sample = """(SELECT x AS practice_set_id, 'sample' AS model_requested, 'error' AS status,
+                 'http_404' AS error_kind, now() AS started_at, 'generation' AS purpose
+                 FROM (VALUES ('seed-a'), ('set-b'), (NULL)) AS cases(x)) AS sample"""
+    with psycopg.connect(new_target().url) as conn:
+        conn.execute("SET TRANSACTION READ ONLY")
+        rows = conn.execute(query.replace("llm.usage_record", sample)).fetchall()
+        assert {row[0]: row[4] for row in rows} == {"interactive": 1, "background": 1, "unlinked": 1}

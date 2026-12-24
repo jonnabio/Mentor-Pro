@@ -150,6 +150,13 @@ An item is **not publishable** when any of these holds:
 RCA-011 requires provider health to distinguish bank hits, generated practices
 and missing evidence. Test mixed provider failures and recovery before changing
 routing. A listed endpoint alone cannot establish generation readiness.
+Reserve each attempt atomically in the shared UTC ledger before HTTP.
+Do not refund ambiguous sends or keep database locks across HTTP. Verify
+ordered cooldown outcomes, empty truncations, recovery and bank independence.
+Log only allowlisted attempt metadata. Missing values must stay distinct
+from measured zeroes. Reserve T055 operation and daily spend in the same
+transaction. Settle both together and retain unconfirmed liabilities.
+Include purpose and cost provenance without student or credential data.
 
 Every generated item records: requested and resolved model, provider, prompt
 ID and version, generation timestamp, source record IDs, source file SHA-256,

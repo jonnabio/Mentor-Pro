@@ -16,3 +16,24 @@ A 404 primary and 429 fallback bypassed the all-rate-limited stop.
    RCA-002 validation, RCA-006 bank behavior and RCA-010 exact counts.
 4. Test recovery, routing, failure messages and monitoring. Run ACE verification.
    Record evidence, release limits and rollback in the handoff.
+
+## Phase 3 corrective plan, December 24
+
+1. Order cooldown observations by outbound admission. Keep unrelated routes
+   independent. Success supersedes older failures and expiry permits retry.
+2. Serialize the UTC count and provisional insert in the usage ledger using
+   a transaction advisory lock. Commit before HTTP. Replace the provisional
+   row by ID after completion. Preserve ambiguous calls and paid controls.
+3. Add structured, content-free diagnostics and suppress repeated empty
+   truncations. Test service isolation, bank independence and passive health.
+4. Run targeted tests before the bounded free experiment, then verify ACE
+   on an isolated database. Submit only a passing functional head for review.
+
+## Phase 1 reliability scope, December 24
+
+The PO has redirected replenishment toward economical, individually
+authorized paid routes. Stop free-model experiments. Preserve deployment
+settings and T055 eligibility. Review both interrupted local test runs.
+Join request and monetary reservations in one admission transaction,
+settle authorization and ledger together, add monetary race and rollback
+tests using mocked transports, and rerun the full isolated ACE gate.
