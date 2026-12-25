@@ -366,3 +366,25 @@ guards:
     standard_rule: "Question engine section 8 and ADR-009"
     review_triggers:
       - "Changes to provider cooldown, routing, generation stops or health reporting"
+
+  - id: RCA-012
+    title: "Model answer positions propagated unchanged into validated questions"
+    severity: high
+    created: 2026-12-25
+    rca_file: docs/rca/RCA-012-answer-positions.md
+    guarded_files:
+      - app/generation/pipeline.py
+      - app/generation/option_order.py
+      - app/generation/parsing.py
+    invariants:
+      - "Relabel only new eligible drafts, before checking, solving or review"
+      - "The key and every rationale follow the same option text"
+      - "Preserve prose, stimulus, source references, historical items and student answers"
+      - "Keep malformed or position-dependent data out of the shuffle"
+    tests:
+      - tests/app/test_option_order.py
+      - tests/app/test_generation.py
+      - tests/app/test_question_bank.py
+    standard_rule: "ADR-010 option ordering amendment and question engine section 8"
+    review_triggers:
+      - "Changes to option order, validation sequence or label mappings"

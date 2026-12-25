@@ -45,3 +45,11 @@ tests using mocked transports, and rerun the full isolated ACE gate.
 3. Charge shared batch exposure inside the daily reservation transaction.
 4. Test mocked routing, independent validation, concurrency and approval.
 5. Verify ACE and stop locally without live calls or integration.
+
+## Phase 3B educational quality
+
+1. Audit draft and accepted keys, math rejections and ambiguous pilot items.
+2. Shuffle safe new drafts before all checks. Preserve original content
+   and stored history. Exercise every mapping and order-sensitive cases.
+3. Prepare blind Spanish review forms and separate adjudication material.
+4. Verify locally. Keep paid follow-up, integration and release gated.

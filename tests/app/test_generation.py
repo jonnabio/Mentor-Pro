@@ -204,6 +204,7 @@ def test_wrong_math_key_is_rejected_after_retry(catalog_conn):
     assert any("M03" in r for r in outcome.reasons)
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_reading_item_needs_agreeing_blind_solve(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="B")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -214,6 +215,7 @@ def test_reading_item_needs_agreeing_blind_solve(catalog_conn):
     assert solve_model != gen_model  # blind solve uses a different model
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_solve_disagreement_rejects(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -221,6 +223,7 @@ def test_solve_disagreement_rejects(catalog_conn):
     assert any("independent solve chose C" in r for r in outcome.reasons)
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_every_attempt_reason_is_recorded(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -272,6 +275,7 @@ def test_dev_endpoint_disabled_by_default(synthetic_client):
     assert response.status_code == 404
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_dev_endpoint_accepted(synthetic_client):
     client, store = dev_app(synthetic_client, FakeLlm([MATH_ITEM]))
     data = client.post("/api/dev/questions/generate",
@@ -282,6 +286,7 @@ def test_dev_endpoint_accepted(synthetic_client):
     assert len(store.rows) == 1
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_dev_endpoint_rejected_is_labelled(synthetic_client):
     bad = {**MATH_ITEM, "answer_key": "A", "distractor_rationales": {"B": "x x x", "C": "x x x", "D": "x x x"}}
     client, _ = dev_app(synthetic_client, FakeLlm([bad]))
@@ -352,6 +357,7 @@ PROPERTY_ITEM = {
 }
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_property_question_needs_agreeing_blind_solve(catalog_conn):
     fake = FakeLlm([PROPERTY_ITEM], solve="D")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn), "medium")
@@ -361,6 +367,7 @@ def test_property_question_needs_agreeing_blind_solve(catalog_conn):
     assert "solve" in [p for p, _ in fake.calls]
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_property_question_rejected_when_blind_solve_disagrees(catalog_conn):
     fake = FakeLlm([PROPERTY_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn), "medium")
@@ -382,6 +389,7 @@ def test_property_question_rejected_when_blind_solve_unavailable(catalog_conn):
 
 # ---------------------------------------------------------------- per-purpose output limits (T011)
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_only_generation_uses_the_configurable_limit(catalog_conn):
     fake = FakeLlm([READING_ITEM])
     client = OpenRouterClient(LlmSettings(api_key=KEY, generation_max_tokens=7000),

@@ -1,5 +1,14 @@
 # Active Context: 2026-12-24 (RCA-011 open, T071/T073 Gate C pending)
 
+## Phase 3B educational qualification, December 25
+
+Paid pilot at fcd7cb8 stopped at 597/600 requests. Administrator grants
+settled with USD 0.06580883 exposure. 94 distinct machine passes await
+human evaluation. No tutor approvals. Six unresolved math slots.
+RCA-012 addresses answer position locally. RCA-011 remains open.
+Additional paid requests require PO authorization within USD 2 total.
+No integration or release pending qualification. T071-T074 unchanged.
+
 ## Phase 2 authorized routing, December 24
 
 ADR-040 extends T055 with optional role pools and aggregate pilot limits.

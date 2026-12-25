@@ -261,6 +261,7 @@ def bank_only(**overrides):
 
 
 @pytest.mark.parametrize("count", [5, 15, 30])
+@pytest.mark.usefixtures("fixed_option_order")
 def test_a_bank_only_practice_is_ready_at_once_without_generation(synthetic_client, url, catalog_conn, count):
     fill_bank(url, catalog_conn, per_cell=4)  # M02 has one evidencia: 12 questions for its 10 slots
     runner = FakeRunner()

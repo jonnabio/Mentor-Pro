@@ -16,6 +16,7 @@ from typing import Any
 
 from app.generation import prompts
 from app.generation.grounding import GroundingBundle
+from app.generation.option_order import randomize_options
 from app.generation.parsing import OutputError, extract_json, model_fields, parse_rubric, parse_solve
 from app.generation.validation import CHECKER_VERSION, deterministic_check
 from app.llm.budget import BudgetGate
@@ -164,7 +165,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
             outcome.reasons = [f"generation {gen.status}: {gen.message}"]
             return outcome
         try:
-            fields = model_fields(extract_json(gen.content))
+            fields = randomize_options(model_fields(extract_json(gen.content)))
         except OutputError as exc:
             notes = [str(exc)]
             outcome.reasons = [f"invalid output: {exc}"]

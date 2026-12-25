@@ -72,6 +72,7 @@ class RecordingRunner(FakeRunner):
         return super().__call__(session, on_slot_done)
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_full_bank_builds_the_practice_without_generation(synthetic_client, db_url, catalog_conn):
     seed_full(db_url, catalog_conn)
     runner = RecordingRunner()
