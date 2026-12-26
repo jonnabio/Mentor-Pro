@@ -1,4 +1,16 @@
-# Active Context: 2026-12-24 (RCA-011 open, T071/T073 Gate C pending)
+# Active Context: 2026-12-26 (RCA-011 open, T071/T073 Gate C pending)
+
+## Phase 3D educational qualification, December 26
+
+Phase 3C ended at 100 machine-accepted candidates. Additional cost was
+USD 0.001968124 for 33 paid sends. Pilot spend was USD 0.064545091,
+with total exposure USD 0.06777697. No further paid calls authorized.
+The frozen 3C-1 evaluation awaits independent blind answers and human
+adjudication. CR-095 has a stale position reference and CR-097 a solver
+disagreement. Do not alter those originals. RCA-012 now protects indirect
+position references. Rubric 1.2.0 supplies curriculum and rationales.
+Its educational effect remains unmeasured. Keep qualification, RCA-011,
+RCA-012 and integration open. T071-T074 and production remain unchanged.
 
 ## Phase 3B educational qualification, December 25
 

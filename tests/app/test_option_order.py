@@ -45,6 +45,19 @@ def test_every_permutation_preserves_meaning(monkeypatch, key):
     ("explanation", "La respuesta correcta es **B**."), ("explanation", "A = largo × ancho"),
     ("reason", "Confunde la opción b con la correcta."), ("option", "Ambas anteriores"),
     ("stimulus", "Vea la figura D."),
+    ("reason", "Confusión al pensar que 3/8 es mayor por ser el primer número mostrado"),
+    ("stem", "Compare el segundo valor con el último."),
+    ("stimulus", "Use la tercera fracción presentada."),
+    ("option", "La primera de la lista"),
+    ("explanation", "Corresponde al **último** dato indicado."),
+    ("reason", "Elige la cantidad que aparece primero."),
+    ("stem", "Señale el valor de la posición 2."),
+    ("option", "La segunda y la cuarta"),
+    ("reason", "Confunde el 1.er número con el 3.º valor."),
+    ("option", "El número anterior"),
+    ("stimulus", "Compare las dos últimas cifras."),
+    ("stem", "Considere la alternativa número 3."),
+    ("reason", "Eligió el valor situado en cuarto lugar."),
 ])
 def test_no_rewriting_order_dependent_prose(field, text, monkeypatch):
     item = copy.deepcopy(MATH_ITEM)

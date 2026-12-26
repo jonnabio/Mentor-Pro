@@ -1,12 +1,25 @@
 """Randomize a newly parsed draft once, before any checker or blind solver sees it."""
 
 import re
+import unicodedata
 from random import SystemRandom
 
 _LABELS = "ABCD"
 _shuffle = SystemRandom().shuffle
 
 # Do not try to rewrite arbitrary prose, equations, quotations or references.
+# Indirect references can name the displayed value instead of its label (CR-095).
+_ORDINAL = r"(?:primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|(?:pen)?[uú]ltim[oa])s?"
+_MARKUP = str.maketrans("", "", "*_`")
+_ORDER = re.compile(
+    rf"\b{_ORDINAL}\b"
+    r"|\b(?:n[uú]mero|valor|fracci[oó]n|dato|resultado|cifra|cantidad|elemento|figura|decimal|"
+    r"precio|palabra|expresi[oó]n|lugar|posici[oó]n|columna|fila|ejemplo)\s+(?:anterior|siguiente)\b"
+    r"|\b(?:posici[oó]n|lugar|opci[oó]n|alternativa|respuesta|inciso|columna|fila)\s*"
+    r"(?:(?:n[uú]mero|n[.º°]*)\s*)?[1-4]\b"
+    r"|\b[1-4]\.?(?:[ºª°]|er\b|ro\b|do\b|to\b|ra\b|da\b|ta\b)",
+    re.IGNORECASE,
+)
 _REFERENCE = re.compile(
     r"(?<!°)\b[A-D]\b|(?i:\b(?:opci[oó]n|respuesta|alternativa|inciso|letra|distractor|enunciado)"
     r"\s+(?:[a-d]|[1-4]|primera?|segunda?|tercera?|cuarta?|[úu]ltima|anterior|siguiente)\b"
@@ -30,9 +43,12 @@ def randomize_options(fields: dict) -> dict:
         return fields
     prose = [fields.get("stem"), fields.get("explanation"), fields["stimulus"].get("text", ""),
              *(o.get("text") for o in options), *reasons.values()]
-    if any(not isinstance(text, str) or _REFERENCE.search(text) for text in prose):
+    if any(not isinstance(text, str) for text in prose):
         return fields
-
+    for text in prose:
+        visible = unicodedata.normalize("NFC", text).translate(_MARKUP)
+        if _REFERENCE.search(text) or _REFERENCE.search(visible) or _ORDER.search(visible):
+            return fields
     order = list(options)
     _shuffle(order)
     labels = {o["label"]: label for label, o in zip(_LABELS, order)}

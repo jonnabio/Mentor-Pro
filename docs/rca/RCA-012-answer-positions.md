@@ -29,3 +29,27 @@ rationales and stimulus. The other 15 items remained unchanged, six A and
 nine B. This is a mapping check, not a new generation qualification.
 Test all 24 permutations from each source key plus wrong math proof,
 independent disagreement and position references in test_option_order.py.
+
+## Phase 3D follow-up, 2026-12-26
+
+CR-095 moved 3/8 from first to second. Its rationale still called it the
+«primer número mostrado». The matcher only associated ordinals with a
+short list of option nouns. Scanning for standalone Spanish ordinals
+across all five prose locations avoids dependence on that vocabulary.
+This deliberately retains some unrelated uses such as historical dates
+or procedural steps. On the frozen 100 candidates, 25 would retain order
+and 75 would be shuffle candidates. No pilot content was rewritten.
+
+The reviewer could see the proposed key but lacked the rationales. For
+example, CR-098 attributes 11 to adding one to 12. The proof checker
+verifies the key against an expression and cannot establish that each
+distractor follows from the claimed mistake. Rubric 1.2.0 adds the actual
+rationales, objective and concepts. It asks for independent calculation,
+alternative interpretations and reproduction of each distractor. Existing
+score thresholds, blind solve and mathematical checks remain in force.
+
+Offline regression fixtures cover CR-095, CR-098 and the conflicting cup
+sizes in trial 228. They verify prompt contents and handling of simulated
+scores. Hold qualification pending independent evaluation. The pilot
+measures the older rubric only. Use new identifiers and linked hashes
+for any corrections and repeat validation and human review.

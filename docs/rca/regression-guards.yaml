@@ -375,12 +375,14 @@ guards:
     guarded_files:
       - app/generation/pipeline.py
       - app/generation/option_order.py
+      - app/generation/prompts.py
       - app/generation/parsing.py
     invariants:
       - "Relabel only new eligible drafts, before checking, solving or review"
       - "The key and every rationale follow the same option text"
       - "Preserve prose, stimulus, source references, historical items and student answers"
       - "Keep malformed or position-dependent data out of the shuffle"
+      - "Provide rationales and curriculum to review while keeping the solver blind"
     tests:
       - tests/app/test_option_order.py
       - tests/app/test_generation.py
