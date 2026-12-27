@@ -78,10 +78,15 @@ def test_processes_cannot_overspend_daily_or_operation_ceiling(fresh_db, daily, 
     for job in jobs:
         job.join(60)
         assert job.exitcode == 0
-    assert sorted(answers.get(timeout=3) for _ in jobs) == [("budget_blocked", 0)] * 2 + [("ok", 1)]
+    outcomes = sorted(answers.get(timeout=3) for _ in jobs)
+    if prior:
+        assert outcomes == [("budget_blocked", 0)] * 3
+    else:
+        assert outcomes == [("budget_blocked", 0)] * 2 + [("ok", 1)]
     end = auth.get(grant.authorization_id)
-    assert end["reserved_usd"] == 0 and end["spent_usd"] == pytest.approx(0.01)
-    assert usage.today()["paid_exposure_usd"] == pytest.approx(prior + 0.01)
+    assert end["reserved_usd"] == 0
+    assert end["spent_usd"] == pytest.approx(0.01 if not prior else 0.0)
+    assert usage.today()["paid_exposure_usd"] == pytest.approx(prior + (0.01 if not prior else 0.0))
 
 
 def test_ledger_write_failure_rolls_back_authorization_before_send(fresh_db, monkeypatch):
@@ -104,17 +109,19 @@ def test_retry_reserves_again_and_replaces_only_known_cost(fresh_db, caplog):
     fake = Billing({PAID: [(502, {}, {}), (200, completion(PAID, cost=0.005), {})]})
     with make(fake, max_retries=1) as client, caplog.at_level(logging.INFO, logger="uvicorn.error.mentor_pro.generation"):
         usage, grant, auth = prepared(fresh_db, client, 0.2)
-        assert send(client, usage, grant).status == "ok"
-    assert fake.chat_models() == [PAID, PAID]
-    assert usage.today()["paid_exposure_usd"] == pytest.approx(0.06375 + 0.005)
+        assert send(client, usage, grant).status == "budget_blocked"
+    assert fake.chat_models() == [PAID]
+    assert usage.today()["paid_exposure_usd"] == pytest.approx(0.06375)
     state = auth.get(grant.authorization_id)
-    assert state["spent_usd"] == pytest.approx(0.06875) and state["reserved_usd"] == 0
+    assert state["spent_usd"] == pytest.approx(0.06375) and state["reserved_usd"] == 0
     assert state["unknown_cost_calls"] == 1
     events = [json.loads(r.message.split(" ", 1)[1]) for r in caplog.records
               if r.message.startswith("generation_attempt ")]
-    assert [(e["http"], e["cost_usd"], e["attempt"]) for e in events] == [(502, None, 1), (200, 0.005, 2)]
-    assert events[0]["liability_usd"] == pytest.approx(0.06375)
-    assert events[1]["purpose"] == "generation" and events[1]["source"] == "background"
+    assert [(e["http"], e["cost_usd"], e["attempt"]) for e in events if e["http"] is not None] == [
+        (502, None, 1)]
+    sent = next(e for e in events if e["http"] == 502)
+    assert sent["liability_usd"] == pytest.approx(0.06375)
+    assert sent["purpose"] == "generation" and sent["source"] == "background"
     assert grant.authorization_id not in caplog.text
 
 

@@ -634,7 +634,7 @@ class PaidGrant:
             wire_bytes = len(json.dumps(messages, ensure_ascii=False).encode("utf-8"))
             row["liability_usd"] = call_ceiling(price or self.pricing, max(estimate, wire_bytes), max_tokens)
             if not gate.acquire(row, self):
-                if gate.refusal == "authorization_ceiling":
+                if gate.refusal in ("authorization_ceiling", "paid fallback blocked by the daily USD budget"):
                     self.stopped = "authorization_ceiling"
                 return False
             self.calls += 1

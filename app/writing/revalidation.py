@@ -113,7 +113,7 @@ def revalidate(client: OpenRouterClient, usage_store: Store, catalog: psycopg.Co
         usage = reviewed.records
         row["version"] = f"{VERSION}+{prompt_version}"
         reviewer = reviewed.final.model_used if reviewed.final else None
-        if reviewed.status != "ok":
+        if reviewed.status != "ok" and not generation.same_model_review(generator_model, reviewed):
             row.update(status="unavailable", reasons=[f"review {reviewed.status}: {reviewed.message}"])
         elif generation.same_model_review(generator_model, reviewed):
             row.update(status="failed", reviewer_model=reviewer,
