@@ -138,6 +138,7 @@ def test_educational_pipeline_with_paid_roles(catalog_conn, wrong):
     if wrong:
         item["answer_key"] = "A"
     provider = Provider([item])
+    provider.provider_name = "AcmeHost"
     billing = Billing(models=catalog())
 
     def transport(request):
@@ -191,6 +192,7 @@ def test_postgres_batch_limit_across_operations_and_gates(fresh_db):
 def test_paid_seed_stays_held_for_tutor_review(url, catalog_conn):
     billing = Billing(models=catalog())
     provider = Provider([MATH_ITEM])
+    provider.provider_name = "AcmeHost"
     usage = history()
     client = make(lambda r: billing(r) if r.method == "GET" else provider(r), paid_policy=config())
     auth, out = approved(client, usage, objective="M01")
@@ -243,3 +245,91 @@ def test_suppressed_validator_blocks_wasteful_generation():
         cooldown.start(f"paid:AcmeHost|{client.settings.base_url}|{model}", 300)
     assert ask(client, usage, grant, cooldown=cooldown).status == "endpoints_unavailable"
     assert fake.chat_models() == []
+
+
+@pytest.mark.parametrize("role", ["review", "independent_solve"])
+@pytest.mark.parametrize("resolved", ["acme/pro-2026", "acme/pro-2026:beta", "acme/pro", None, "unknown/model"])
+def test_legacy_canonical_self_validation(role, resolved):
+    models = copy.deepcopy(MODELS)
+    models["data"][-1]["canonical_slug"] = "acme/pro-2026"
+    small = "acme/small:free"
+    models["data"][1]["canonical_slug"] = "acme/pro-2026"
+    fake = Billing({small: [(200, completion(resolved), {})]}, models=models)
+    client, usage = make(fake), history()
+    grant, _ = grant_for(client, usage)
+    result = ask(client, usage, grant, role, ["acme/pro"])
+    assert fake.chat_models() == [small]
+    assert result.status != "ok" and result.records[0]["error_kind"] == "model_mismatch"
+
+
+@pytest.mark.parametrize("field,value", [
+    ("provider", "Unapproved"), ("provider", None), ("provider", ""), ("provider", ["AcmeHost"]),
+    ("model", None), ("model", "test/unknown"), ("model", "test/a:free"),
+])
+@pytest.mark.parametrize("cost", [.0001, None])
+def test_identity_failure_settles_once(field, value, cost):
+    response = {**completion(A, cost=cost, gen_id=None), field: value}
+    fake, client, usage, grant, _ = setup({A: [(200, response, {})]})
+    grant.routes["generation"] = [e for e in grant.routes["generation"] if e["model"] == A]
+    before = usage.today()["requests"]
+    result = ask(client, usage, grant)
+    assert result.status != "ok" and not result.content
+    assert fake.chat_models() == [A] and usage.today()["requests"] == before + 1
+    record, = result.records
+    assert record["error_kind"] == field + "_mismatch"
+    assert record["status"] == "invalid_output" and record["cost_usd"] == cost
+    expected = cost if cost is not None else record["liability_usd"]
+    assert expected > 0 and usage.today()["paid_exposure_usd"] == pytest.approx(expected)
+    assert usage.today()["paid_unknown"] == int(cost is None)
+    summary = grant.finish()
+    assert summary["spent_usd"] == pytest.approx(expected)
+    assert summary["unknown_cost_calls"] == int(cost is None)
+
+
+@pytest.mark.parametrize("name,ambiguous,ok", [
+    ("Acme Hosting", False, True), ("AcmeHost", False, True),
+    ("Acme Hosting", True, False), ("AcmeHost/other", False, False),
+])
+def test_verified_provider_mapping(name, ambiguous, ok):
+    fake, client, usage, grant, _ = setup({A: [(200, {**completion(A), "provider": name}, {})]})
+    grant.routes["generation"] = [e for e in grant.routes["generation"] if e["model"] == A]
+    fake.endpoints = [{"tag": "AcmeHost", "provider_name": "Acme Hosting"}]
+    if ambiguous:
+        fake.endpoints.append({"tag": "AcmeHost/other", "provider_name": "Acme Hosting"})
+    assert (ask(client, usage, grant).status == "ok") is ok
+
+
+@pytest.mark.parametrize("role", ["review", "independent_solve"])
+def test_no_paid_validator_without_generator_identity(role):
+    fake, client, usage, grant, _ = setup()
+    assert ask(client, usage, grant, role).status != "ok"
+    assert not fake.chat_models()
+
+
+def test_unverified_endpoint_skipped_before_dispatch():
+    fake, client, usage, grant, _ = setup()
+    fake.endpoints = [{"tag": "elsewhere", "provider_name": "AcmeHost"}]
+    assert ask(client, usage, grant).status != "ok"
+    assert not fake.chat_models() and grant.finish()["paid_attempts"] == 0
+
+
+def test_legacy_valid_canonical_response_and_alias_exclusion():
+    models = copy.deepcopy(MODELS)
+    models["data"][-1]["canonical_slug"] = "acme/pro-2026"
+    models["data"][0]["canonical_slug"] = "acme/small-2026"
+    models["data"][1]["canonical_slug"] = "acme/pro-2026"
+    small = "acme/small:free"
+    fake = Billing({small: [(200, completion("acme/small-2026"), {})]}, models=models)
+    client, usage = make(fake), history()
+    grant, _ = grant_for(client, usage)
+    result = ask(client, usage, grant, "review", ["acme/pro:beta"])
+    assert fake.chat_models() == [small] and result.status == "ok"
+
+
+def test_generator_cannot_solve_via_a_free_alias():
+    models = copy.deepcopy(MODELS)
+    for entry in models["data"][:2]:
+        entry["canonical_slug"] = "acme/common"
+    fake = Billing(models=models)
+    result = route(make(fake), history(), MSG, "independent_solve", exclude=frozenset({"acme/small:free"}))
+    assert not fake.chat_models() and result.status != "ok"

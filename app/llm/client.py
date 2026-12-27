@@ -210,6 +210,26 @@ class OpenRouterClient:
 
     # ------------------------------------------------------------------ discovery
 
+    def verified_providers(self, model: str, approved: str) -> set[str]:
+        """Bind a provider tag to unambiguous response names from this model's live catalog."""
+        try:
+            data = self._request("GET", f"/models/{model}/endpoints").json()["data"]["endpoints"]
+            names: dict[str, set[str]] = {}
+            tags = set()
+            for entry in data:
+                tag, name = entry["tag"], entry["provider_name"]
+                if not all(isinstance(x, str) and x.strip() and x.strip().casefold() not in
+                           {"unknown", "unavailable", "n/a"} for x in (tag, name)):
+                    return set()
+                tags.add(tag)
+                for alias in (tag, name):
+                    names.setdefault(alias, set()).add(tag)
+            if approved not in tags:
+                return set()
+            return {alias for alias, owners in names.items() if owners == {approved}}
+        except (AuthenticationError, TransientError, KeyError, ValueError, TypeError):
+            return set()
+
     def list_models(self, refresh: bool = False) -> list[ModelInfo]:
         """GET /models, cached for an hour. Prices and availability are never hardcoded."""
         if self._models and not refresh and self._clock() - self._models[0] < MODELS_CACHE_S:
@@ -325,8 +345,8 @@ class OpenRouterClient:
             status="ok",
             latency_ms=latency,
             http_status=response.status_code,
-            model_used=body.get("model"),
-            provider=body.get("provider"),
+            model_used=body["model"] if isinstance(body.get("model"), str) else None,
+            provider=body["provider"] if isinstance(body.get("provider"), str) else None,
             tokens_in=usage.get("prompt_tokens"),
             tokens_out=usage.get("completion_tokens"),
             reasoning_tokens=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),

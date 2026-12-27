@@ -89,3 +89,15 @@ passive health. Preserve RCA-002 math proof, RCA-006 shortages, RCA-009
 navigation and RCA-010 complete-or-failed behavior. Regression tests
 exercise recovery, scoped cooldown, exhausted pools, authentication,
 discovery, accounting, student messages and scheduled stop propagation.
+
+## Independent review correction, 2026-12-27
+
+The legacy exclusion set contained listed model IDs but missed canonical
+slugs in responses. Paid policy requests pinned the provider without
+checking the returned provider. Check both sides of each model alias
+and variant before dispatch, retain the generator family for validation
+and require a matching response. For approved provider tags require a
+model-specific endpoint listing. Accept display names only when they
+map to exactly one tag. Ambiguous names cannot qualify an endpoint.
+Reject mismatches before consuming content, retaining the actual charge
+or full unknown liability. See tests/app/test_paid_routing.py.

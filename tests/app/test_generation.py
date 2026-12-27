@@ -88,7 +88,7 @@ class FakeLlm:
         self.calls.append((purpose, body["model"]))
         self.max_tokens.setdefault(purpose, []).append(body["max_tokens"])
         return httpx.Response(200, json={
-            "id": f"gen-{len(self.calls)}", "model": body["model"], "provider": "Fake",
+            "id": f"gen-{len(self.calls)}", "model": body["model"], "provider": getattr(self, "provider_name", "Fake"),
             "choices": [{"message": {"content": content}}],
             "usage": {"prompt_tokens": 900, "completion_tokens": 300, "cost": self.cost}})
 

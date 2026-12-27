@@ -176,7 +176,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
                              gen.final.provider, request_id)
         det = deterministic_check(item, bundle.records(), facts, bank)
 
-        independent = frozenset(filter(None, (gen.final.model_requested, gen.final.model_used)))
+        independent = gen.identities | {gen.final.model_requested, gen.final.model_used}
         solve: dict[str, Any] = {"performed": False}
         rubric: dict[str, int] | None = None
         if det["deterministic_status"] == "pass":
@@ -184,7 +184,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
                 solved = route(client, store, prompts.solve_messages(item), purpose="independent_solve",
                                max_tokens=SOLVE_MAX_TOKENS, request_id=request_id,
                                practice_set_id=practice_set_id, gate=gate,
-                               avoid=independent, exclude=independent if paid else frozenset(), **labels)
+                               avoid=independent, exclude=independent, question_validation=True, **labels)
                 outcome.usage += solved.records
                 if solved.status == "ok":
                     chosen = parse_solve(solved.content)
@@ -193,7 +193,7 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
             reviewed = route(client, store, prompts.rubric_messages(bundle, item, difficulty), purpose="review",
                              max_tokens=RUBRIC_MAX_TOKENS, request_id=request_id,
                              practice_set_id=practice_set_id, gate=gate,
-                             avoid=independent, exclude=independent if paid else frozenset(), **labels)
+                             avoid=independent, exclude=independent, question_validation=True, **labels)
             outcome.usage += reviewed.records
             if reviewed.status == "ok":
                 try:

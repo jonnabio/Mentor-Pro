@@ -51,7 +51,22 @@ class RouteResult:
     candidates: list[str] = field(default_factory=list)
     records: list[dict[str, Any]] = field(default_factory=list)
     message: str = ""
+    identities: frozenset[str] = frozenset()
     paid_available: bool = False      # T055: free failed; a paid model could be requested with adult approval
+
+
+def _family(models, identifiers):
+    """Close both directions over model IDs, canonical slugs and colon variants."""
+    names = {paid_policy.identity(x) for x in identifiers if paid_policy.identifier(x)}
+    edges = [(paid_policy.identity(m.id), paid_policy.identity(m.canonical_slug))
+             for m in models if paid_policy.identifier(m.id) and paid_policy.identifier(m.canonical_slug)]
+    while True:
+        before = len(names)
+        for model, slug in edges:
+            if model in names or slug in names:
+                names.update((model, slug))
+        if len(names) == before:
+            return frozenset(names)
 
 
 def free_candidates(client: OpenRouterClient) -> list[str]:
@@ -140,7 +155,8 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
           gate: BudgetGate | None = None, exclude: frozenset[str] = frozenset(),
           models: tuple[str, ...] | None = None, paid: Any = None, subject: str | None = None,
           objective_code: str | None = None, cooldown: ModelCooldown = COOLDOWN,
-          truncation_retry: bool = False, question_generation: bool = False) -> RouteResult:
+          truncation_retry: bool = False, question_generation: bool = False,
+          question_validation: bool = False) -> RouteResult:
     """Route one request. Models in `avoid` are tried last (e.g. the generator, for a blind solve); models in
     `exclude`, or a variant of them, are never called (T029: an independent review must not fall back to the
     generator). `models` replaces the free list with an explicit ordered one (T031: writing reviewers).
@@ -170,10 +186,11 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
     if purpose == "generation":
         # T012: some models are kept for blind solve and review but never generate questions.
         free = [m for m in free if m not in settings.generation_excluded_models]
-    if paid and exclude and not multi:
-        aliases = {m.id: m.canonical_slug or m.id for m in client.list_models()}
-        excluded_ids = {aliases.get(m, m) for m in exclude}
-        exclude = exclude.union(m for m, alias in aliases.items() if any(same_model(alias, x) for x in excluded_ids))
+    # Writing has its own W08 rejection and audit path (ADR-029).
+    verify = bool(paid or question_generation or question_validation or (exclude and purpose == "independent_solve"))
+    if verify and purpose in ("review", "independent_solve") and (
+            not exclude or not all(paid_policy.identifier(x) for x in exclude)):
+        return RouteResult(status="endpoints_unavailable", message="generator identity unavailable")
     free = [m for m in free if not any(same_model(m, x) for x in exclude)]
     free = [m for m in free if m not in avoid] + [m for m in free if m in avoid]
     plan: list[tuple[str, str, int | None]] = [(m, "free", max_tokens) for m in free]
@@ -195,6 +212,11 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         elif not multi and not settings.paid_policy and paid.model == settings.paid_model:
             legacy = (settings.paid_model, "paid", max_tokens)
             plan.insert(0 if seed else len(plan), legacy)
+    if verify and plan:
+        catalog = client.list_models()
+        exclude = _family(catalog, exclude)
+        plan = [(m, t, limit) for m, t, limit in plan
+                if paid_policy.identifier(m) and paid_policy.identity(m) not in exclude]
     result.candidates = [m for m, _, _ in plan]
     if not plan:
         if multi:
@@ -231,6 +253,25 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         if blocked:
             (cooling if blocked == rate_key else missing).append(model)
             continue
+        if verify:
+            matches = [m for m in catalog if m.id == model]
+            if len(matches) != 1:
+                continue
+            info = matches[0]
+            if info.canonical_slug is not None and not paid_policy.identifier(info.canonical_slug):
+                continue
+            if multi and paid_policy.identity(info.canonical_slug or model) != entry["identity"]:
+                continue
+            allowed = {model, info.canonical_slug or model}
+            if tier == "free":
+                allowed.update(paid_policy.identity(x) for x in tuple(allowed))
+            family = _family(catalog, allowed)
+            if family & exclude:
+                continue
+        if multi:
+            providers = client.verified_providers(model, entry["provider"])
+            if not providers:
+                continue
         tried += 1
         reservations = []
 
@@ -279,12 +320,15 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             continue
 
         for attempt in attempts:
-            if paid is not None and attempt.status == "ok" and (
-                    (multi and (not attempt.model_used or paid_policy.identity(attempt.model_used)
-                                not in (entry["identity"], paid_policy.identity(model))))
-                    or any(same_model(attempt.model_used, x) for x in exclude)):
-                attempt.status, attempt.error_kind, attempt.failure_category = (
-                    "invalid_output", "model_mismatch", "invalid_output")
+            if verify and attempt.status == "ok":
+                if (attempt.model_used not in allowed or
+                        paid_policy.identity(attempt.model_used) in exclude):
+                    attempt.error_kind = "model_mismatch"
+                elif multi and attempt.provider not in providers:
+                    attempt.error_kind = "provider_mismatch"
+                if attempt.error_kind:
+                    attempt.status, attempt.failure_category = "invalid_output", "invalid_output"
+                    attempt.content = ""
             record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
         final = attempts[-1]
         if final.status == "budget_blocked":
@@ -294,6 +338,8 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             if tier == "free" or multi:
                 for key in keys:
                     cooldown.observe(key, ticket, 0)
+            if verify:
+                result.identities = family
             result.status, result.content, result.final, result.tier = "ok", final.content, final, tier
             return result
         if multi and final.error_kind == "http_404":

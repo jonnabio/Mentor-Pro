@@ -344,6 +344,7 @@ guards:
       - "Success clears obsolete failure state and the first eligible request after expiry may retry"
       - "Independent database users reserve before sending and never hold a lock across HTTP"
       - "Paid-first bank seeding requires a grant and independent validation with tutor holds intact"
+      - "Exclude generator aliases before dispatch and on response, verify approved provider identity and settle rejected calls"
       - "Approved role prices and cross-operation batch ceilings bound all paid policy fallbacks"
       - "T055 holds and daily spend reserve and settle together, retaining unknown liabilities"
       - "Attempt diagnostics include purpose and cost without credentials or student data"

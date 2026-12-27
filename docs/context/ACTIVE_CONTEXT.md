@@ -1,4 +1,14 @@
-# Active Context: 2026-12-26 (RCA-011 open, T071/T073 Gate C pending)
+# Active Context: 2026-12-27 (RCA-011 open, T071/T073 Gate C pending)
+
+## PR 91 independent review correction
+
+Require generator family exclusion and verify resolved provider tags or
+unique display names against model-specific endpoint metadata. Preserve
+T055 spend on rejection. The isolated pilot has 96 exact answer matches,
+three disagreements and one multiple answer. No human approval inferred.
+Supervised replenishment only, pending separate administrator approval.
+Keep the scheduler paused and automatic eligibility off. No recovery
+claim until a genuine production operation succeeds.
 
 ## Phase 3D educational qualification, December 26
 
