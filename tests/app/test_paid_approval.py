@@ -150,7 +150,8 @@ def test_4_approval_allows_paid_calls_within_scope_and_is_consumed():
     fake = Billing({**failing_free(), PAID: [(200, completion(PAID, cost=0.0123), {})]})
     client, usage = make(fake), history()
     grant, store = grant_for(client, usage)
-    result = route(client, usage, MSG, "generation", paid=grant, subject="matematicas", objective_code="M09")
+    result = route(client, usage, MSG, "generation", paid=grant, subject="matematicas", objective_code="M09",
+                   practice_set_id="seed-test")
     assert result.status == "ok" and result.tier == "paid"
     record = usage.records[-1]
     assert record["tier"] == "paid" and record["authorization_id"] == grant.authorization_id
@@ -261,10 +262,10 @@ def test_7_confirmed_insufficient_credits_stop_paid_execution():
     fake = Billing({**failing_free(), PAID: [(402, {"error": {"code": 402}}, {})]})
     client, usage = make(fake), history()
     grant, store = grant_for(client, usage)
-    result = route(client, usage, MSG, "generation", paid=grant)
+    result = route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test")
     assert result.status == "payment_required" and "nothing purchased" in result.message
     assert grant.stopped == "insufficient_credits" and usage.records[-1]["failure_category"] == "insufficient_credits"
-    assert route(client, usage, MSG, "generation", paid=grant).status == "exhausted"   # no further paid call
+    assert route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test").status == "exhausted"   # no further paid call
     assert fake.chat_models().count(PAID) == 1
     done = grant.finish()
     assert done["status"] == "stopped" and done["spent_usd"] == 0
@@ -274,8 +275,9 @@ def test_7_rate_limited_paid_model_is_not_treated_as_out_of_funds():
     fake = Billing({**failing_free(), PAID: [(429, {}, {})]})
     client, usage = make(fake), history()
     grant, _ = grant_for(client, usage)
-    assert route(client, usage, MSG, "generation", paid=grant).status == "exhausted"
-    assert grant.stopped is None and usage.records[-1]["failure_category"] == "rate_limited"
+    assert route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test").status == "exhausted"
+    paid_record = next(r for r in usage.records if r["tier"] == "paid")
+    assert grant.stopped is None and paid_record["failure_category"] == "rate_limited"
 
 
 # ---------------------------------------------------------------- 8: no invented estimate
@@ -325,7 +327,8 @@ def test_9_paid_call_whose_worst_case_exceeds_the_ceiling_is_never_sent():
     client, usage = make(fake), history()
     # Expected cost of the operation is 0.027 USD; one generation call's worst case is 0.06375 USD.
     grant, _ = grant_for(client, usage, ceiling=0.03)
-    result = route(client, usage, MSG, "generation", paid=grant, max_tokens=4000)
+    result = route(client, usage, MSG, "generation", paid=grant, max_tokens=4000,
+                   practice_set_id="seed-test")
     assert result.status == "budget_blocked" and PAID not in fake.chat_models()
     assert usage.records[-1]["status"] == "budget_blocked" and usage.records[-1]["tier"] == "paid"
 
@@ -334,11 +337,12 @@ def test_10_retry_that_would_pass_the_ceiling_is_blocked():
     fake = Billing({**failing_free(), PAID: [(503, {}, {}), (200, completion(PAID, cost=0.01), {})]})
     client, usage = make(fake, max_retries=2), history()
     grant, _ = grant_for(client, usage, ceiling=0.1)    # room for one worst-case generation call only
-    first = route(client, usage, MSG, "generation", paid=grant, max_tokens=4000)
+    first = route(client, usage, MSG, "generation", paid=grant, max_tokens=4000,
+                  practice_set_id="seed-test")
     # The 503 attempt holds 0.06375; its retry would need another 0.06375 > 0.1, so it is never sent.
     assert first.status == "budget_blocked" and fake.chat_models().count(PAID) == 1
     assert grant.stopped == "authorization_ceiling"
-    assert route(client, usage, MSG, "generation", paid=grant).status == "exhausted"   # no further paid call
+    assert route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test").status == "exhausted"   # no further paid call
     assert fake.chat_models().count(PAID) == 1
     # The failed 503 attempt has no reported cost: counted at its full reservation, never as zero.
     done = grant.finish()
@@ -429,6 +433,7 @@ def test_12_reasoning_tokens_are_recorded():
 
 def _paid_pipeline(catalog_conn, item):
     fake = Provider([item], {PRIMARY: "502", FALLBACK: "502"}, listed=(PRIMARY, FALLBACK, SOLVER, PAID))
+    fake.provider_name = "AcmeHost"
     fake_models = {"data": [{"id": m, "pricing": {"prompt": "0", "completion": "0"}} for m in (PRIMARY, FALLBACK,
                                                                                               SOLVER)]
                    + [{"id": PAID, "pricing": {"prompt": "0.000003", "completion": "0.000015"}}]}
@@ -439,6 +444,10 @@ def _paid_pipeline(catalog_conn, item):
             return httpx.Response(200, json=fake_models)
         if request.url.path.endswith("/key"):
             return httpx.Response(200, json={"data": {"limit": None, "limit_remaining": None}})
+        if request.url.path.endswith("/endpoints"):
+            return httpx.Response(200, json={"data": {"endpoints": [
+                {"tag": "AcmeHost", "provider_name": "AcmeHost"}
+            ]}})
         return original(request)
 
     fake._respond = respond
@@ -446,7 +455,8 @@ def _paid_pipeline(catalog_conn, item):
     client = OpenRouterClient(settings, transport=httpx.MockTransport(fake), sleep=lambda s: None)
     usage = history()
     grant, _ = grant_for(client, usage, ceiling=1.0)
-    return fake, usage, generate_one(client, usage, bundle(catalog_conn), "medium", paid=grant)
+    return fake, usage, generate_one(client, usage, bundle(catalog_conn), "medium",
+                                     practice_set_id="seed-test", paid=grant)
 
 
 def test_14_paid_output_passes_the_same_validation_and_review(catalog_conn):
@@ -469,7 +479,8 @@ def test_unknown_reported_cost_never_counts_as_zero():
     fake = Billing({**failing_free(), PAID: [(200, completion(PAID, cost=None, gen_id=None), {})]})
     client, usage = make(fake), history()
     grant, _ = grant_for(client, usage)
-    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000)
+    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000,
+          practice_set_id="seed-test")
     done = grant.finish()
     assert done["unknown_cost_calls"] == 1 and done["spent_usd"] > 0
     assert json.dumps(done)  # serialisable for the operator

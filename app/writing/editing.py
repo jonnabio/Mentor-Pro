@@ -390,7 +390,7 @@ def generate_editing_exercise(client: OpenRouterClient, usage_store: Store, cata
         reviewed = gen.review_route(client, usage_store, review_messages(g, exercise, reference),
                                     EDIT_REVIEW_MAX_TOKENS, attempt.request_id, generator, gate)
         attempt.usage += reviewed.records
-        if reviewed.status != "ok":
+        if reviewed.status != "ok" and not gen.same_model_review(generator, reviewed):
             attempt.status, stop = "unavailable", gen._stop_reason(reviewed)
             attempt.reasons.append(f"review {reviewed.status}: {reviewed.message}")
             _record(writing_store, g, attempt)
