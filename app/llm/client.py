@@ -230,6 +230,31 @@ class OpenRouterClient:
         except (AuthenticationError, TransientError, KeyError, ValueError, TypeError):
             return set()
 
+    def sole_verified_provider(self, model: str) -> tuple[str, set[str]] | None:
+        """Return the only unambiguous provider endpoint for a legacy paid model."""
+        try:
+            data = self._request("GET", f"/models/{model}/endpoints").json()["data"]["endpoints"]
+            if not isinstance(data, list) or not data:
+                return None
+            names: dict[str, set[str]] = {}
+            tags: set[str] = set()
+            for entry in data:
+                tag, name = entry["tag"], entry["provider_name"]
+                if not all(isinstance(x, str) and x.strip() and x.strip().casefold() not in
+                           {"unknown", "unavailable", "n/a"} for x in (tag, name)):
+                    return None
+                tags.add(tag)
+                for alias in (tag, name):
+                    names.setdefault(alias, set()).add(tag)
+            if len(tags) != 1:
+                return None
+            approved = next(iter(tags))
+            aliases = {alias for alias, owners in names.items() if owners == {approved}}
+            return (approved, aliases) if aliases else None
+        except (AuthenticationError, TransientError, KeyError, ValueError, TypeError):
+            return None
+
+
     def list_models(self, refresh: bool = False) -> list[ModelInfo]:
         """GET /models, cached for an hour. Prices and availability are never hardcoded."""
         if self._models and not refresh and self._clock() - self._models[0] < MODELS_CACHE_S:

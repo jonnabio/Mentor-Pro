@@ -170,7 +170,8 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
     result = RouteResult(status="exhausted")
     settings = client.settings
 
-    multi = bool(paid and paid.routes)
+    multi = bool(paid and paid.routes
+                 and (practice_set_id or "").startswith("seed-"))
     seed = (practice_set_id or "").startswith("seed-")
     if paid and (practice_set_id or "").startswith("set-"):
         return RouteResult(status="budget_blocked", message="paid student practice disabled")
@@ -187,7 +188,8 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         # T012: some models are kept for blind solve and review but never generate questions.
         free = [m for m in free if m not in settings.generation_excluded_models]
     # Writing has its own W08 rejection and audit path (ADR-029).
-    verify = bool(paid or question_generation or question_validation or (exclude and purpose == "independent_solve"))
+    verify = bool(paid or question_generation or question_validation
+                  or (exclude and purpose in ("review", "independent_solve")))
     if verify and purpose in ("review", "independent_solve") and (
             not exclude or not all(paid_policy.identifier(x) for x in exclude)):
         return RouteResult(status="endpoints_unavailable", message="generator identity unavailable")
@@ -210,8 +212,18 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                          for e, price in paid.candidates(client, purpose, exclude, cooling_now)}
             plan = [(m, "paid", max_tokens) for m in endpoints]
         elif not multi and not settings.paid_policy and paid.model == settings.paid_model:
-            legacy = (settings.paid_model, "paid", max_tokens)
-            plan.insert(0 if seed else len(plan), legacy)
+            catalog = client.list_models()
+            matches = [m for m in catalog if m.id == settings.paid_model]
+            if len(matches) == 1:
+                sole = client.sole_verified_provider(settings.paid_model)
+                if sole is not None:
+                    provider, providers = sole
+                    endpoints = {settings.paid_model: ({
+                        "provider": provider,
+                        "model": settings.paid_model,
+                    }, paid.pricing)}
+                    plan.insert(0 if seed else len(plan),
+                                (settings.paid_model, "paid", max_tokens))
     if verify and plan:
         catalog = client.list_models()
         exclude = _family(catalog, exclude)
@@ -244,6 +256,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
         question_key = f"question:{rate_key}"
         keys = (rate_key, question_key) if question_generation else (rate_key,)
         entry, price = endpoints.get(model, (None, None))
+        providers: set[str] | None = None
         if multi:
             if tried >= paid_policy.MAX_ENDPOINTS:
                 break
@@ -269,6 +282,10 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
             if family & exclude:
                 continue
         if multi:
+            providers = client.verified_providers(model, entry["provider"])
+            if not providers:
+                continue
+        elif tier == "paid" and entry is not None:
             providers = client.verified_providers(model, entry["provider"])
             if not providers:
                 continue
@@ -324,7 +341,7 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                 if (attempt.model_used not in allowed or
                         paid_policy.identity(attempt.model_used) in exclude):
                     attempt.error_kind = "model_mismatch"
-                elif multi and attempt.provider not in providers:
+                elif providers is not None and attempt.provider not in providers:
                     attempt.error_kind = "provider_mismatch"
                 if attempt.error_kind:
                     attempt.status, attempt.failure_category = "invalid_output", "invalid_output"

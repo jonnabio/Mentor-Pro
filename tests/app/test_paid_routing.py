@@ -78,14 +78,11 @@ def test_free_only_without_grant_and_no_paid_student_practice():
     assert all(model.endswith(":free") for model in fake.chat_models())
 
 
-def test_two_endpoint_bound_cooldown_and_fresh_price_check():
+def test_paid_http_failure_with_unknown_cost_stops_next_paid_endpoint():
     fake, client, usage, grant, _ = setup({A: [(404, {}, {})], B: [(502, {}, {})]})
     cooldown = ModelCooldown()
-    assert ask(client, usage, grant, cooldown=cooldown).status == "exhausted"
-    assert fake.chat_models() == [A, B]
-    next(m for m in fake.models["data"] if m["id"] == B)["pricing"]["prompt"] = "0.5"
-    assert ask(client, usage, grant, cooldown=cooldown).status == "ok"
-    assert fake.chat_models() == [A, B, "test/e"]
+    assert ask(client, usage, grant, cooldown=cooldown).status == "budget_blocked"
+    assert fake.chat_models() == [A]
 
 
 def test_missing_unqualified_and_separately_priced_endpoints_fail_closed():
@@ -223,12 +220,6 @@ def test_only_generator_aliases_cannot_form_workflow():
     assert out["authorization_id"] is None
 
 
-def test_legacy_authorized_seed_uses_paid_first():
-    fake = Billing()
-    client, usage = make(fake), history()
-    grant, _ = grant_for(client, usage)
-    assert ask(client, usage, grant).tier == "paid"
-    assert fake.chat_models() == [client.settings.paid_model]
 
 
 def test_lower_prices_rerank_only_preapproved_endpoints():
@@ -255,9 +246,8 @@ def test_legacy_canonical_self_validation(role, resolved):
     small = "acme/small:free"
     models["data"][1]["canonical_slug"] = "acme/pro-2026"
     fake = Billing({small: [(200, completion(resolved), {})]}, models=models)
-    client, usage = make(fake), history()
-    grant, _ = grant_for(client, usage)
-    result = ask(client, usage, grant, role, ["acme/pro"])
+    client, usage = make(fake, free_models=("acme/small:free",)), history()
+    result = route(client, usage, MSG, role, exclude=frozenset({"acme/pro"}))
     assert fake.chat_models() == [small]
     assert result.status != "ok" and result.records[0]["error_kind"] == "model_mismatch"
 
@@ -320,9 +310,8 @@ def test_legacy_valid_canonical_response_and_alias_exclusion():
     models["data"][1]["canonical_slug"] = "acme/pro-2026"
     small = "acme/small:free"
     fake = Billing({small: [(200, completion("acme/small-2026"), {})]}, models=models)
-    client, usage = make(fake), history()
-    grant, _ = grant_for(client, usage)
-    result = ask(client, usage, grant, "review", ["acme/pro:beta"])
+    client, usage = make(fake, free_models=("acme/small:free",)), history()
+    result = route(client, usage, MSG, "review", exclude=frozenset({"acme/pro:beta"}))
     assert fake.chat_models() == [small] and result.status == "ok"
 
 

@@ -129,7 +129,7 @@ def unknown_cost_fake():
 def test_unknown_paid_cost_is_held_on_the_record_as_liability():
     client, usage = make(unknown_cost_fake()), history()
     grant, _ = grant_for(client, usage, ceiling=0.5)
-    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000)
+    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000, practice_set_id="seed-test")
     record = usage.records[-1]
     assert record["cost_usd"] is None and record["liability_usd"] == pytest.approx(0.06375)
     assert usage.today()["paid_exposure_usd"] == pytest.approx(0.06375) and usage.today()["paid_usd"] == 0
@@ -139,12 +139,13 @@ def test_successive_authorization_sees_the_previous_unknown_liability():
     fake = unknown_cost_fake()
     client, usage = make(fake, max_usd_per_day=0.1, paid_max_usd_per_operation=0.1), history()
     first, store = grant_for(client, usage, ceiling=0.1)
-    route(client, usage, MSG, "generation", paid=first, max_tokens=4000)
+    route(client, usage, MSG, "generation", paid=first, max_tokens=4000, practice_set_id="seed-test")
     first.finish()
     second, _ = grant_for(client, usage, ceiling=0.1, store=store)
     # 0.1 daily - 0.06375 held = 0.03625 left; one worst-case call (0.06375) no longer fits.
     assert second.reserve("generation", 4000) is None
-    assert route(client, usage, MSG, "generation", paid=second, max_tokens=4000).status != "ok"
+    assert route(client, usage, MSG, "generation", paid=second, max_tokens=4000,
+                 practice_set_id="seed-test").status != "ok"
     assert fake.chat_models().count(PAID) == 1
 
 
@@ -152,7 +153,7 @@ def test_reconciliation_releases_the_liability_without_double_counting():
     fake = unknown_cost_fake()
     client, usage = make(fake, max_usd_per_day=0.1, paid_max_usd_per_operation=0.1), history()
     first, store = grant_for(client, usage, ceiling=0.1)
-    route(client, usage, MSG, "generation", paid=first, max_tokens=4000)
+    route(client, usage, MSG, "generation", paid=first, max_tokens=4000, practice_set_id="seed-test")
     first.finish()
     fake.generation = {"total_cost": 0.004}
     assert costs.reconcile(usage, client)["filled_missing"] == 1
@@ -164,7 +165,7 @@ def test_reconciliation_releases_the_liability_without_double_counting():
 def test_report_shows_unreconciled_liability_in_the_budget():
     client, usage = make(unknown_cost_fake()), history()
     grant, _ = grant_for(client, usage, ceiling=0.5)
-    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000)
+    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000, practice_set_id="seed-test")
     out = costs.report(usage, client.settings)
     assert out["today"]["unreconciled_liability_usd"] == pytest.approx(0.06375)
     assert out["budget"]["paid_exposure_usd_today"] == pytest.approx(0.06375)
@@ -176,6 +177,20 @@ def test_exposure_counts_each_attempt_once():
     assert paid_exposure({"tier": "paid", "status": "timeout", "cost_usd": None, "liability_usd": 0.06}) == 0.06
     assert paid_exposure({"tier": "paid", "status": "budget_blocked", "cost_usd": None, "liability_usd": 9}) == 0
     assert paid_exposure({"tier": "free", "status": "ok", "cost_usd": None, "liability_usd": None}) == 0
+
+
+@pytest.mark.parametrize("status,error_kind", [
+    ("error", "http_502"),
+    ("timeout", "timeout"),
+    ("invalid_output", "empty"),
+    ("invalid_output", "truncated"),
+])
+def test_unknown_paid_liability_blocks_fallback_for_every_sent_outcome(status, error_kind):
+    usage = MemoryUsageStore()
+    usage.add(row(tier="paid", status=status, cost_usd=None, cost_source="missing",
+                  liability_usd=0.06, error_kind=error_kind))
+    assert usage.today()["paid_unknown"] == 1
+    assert usage.today()["paid_exposure_usd"] == pytest.approx(0.06)
 
 
 def test_402_after_a_retry_records_every_sent_attempt():
@@ -191,7 +206,8 @@ def test_paid_402_holds_no_liability():
     fake = Billing({**failing_free(), PAID: [(402, {"error": {"code": 402}}, {})]})
     client, usage = make(fake), history()
     grant, _ = grant_for(client, usage, ceiling=0.5)
-    assert route(client, usage, MSG, "generation", paid=grant, max_tokens=4000).status == "payment_required"
+    assert route(client, usage, MSG, "generation", paid=grant, max_tokens=4000,
+                 practice_set_id="seed-test").status == "payment_required"
     assert usage.records[-1]["liability_usd"] == 0.0 and usage.today()["paid_exposure_usd"] == 0
 
 
@@ -201,7 +217,9 @@ def test_postgres_daily_exposure_and_concurrent_reservations(fresh_db):
     usage.add(row(tier="paid", cost_usd=None, cost_source="missing", liability_usd=0.04,
                   started_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc)
                   .strftime("%Y-%m-%dT%H:%M:%SZ")))
-    assert usage.today()["paid_exposure_usd"] == pytest.approx(0.04) and usage.today()["paid_usd"] == 0
+    assert usage.today()["paid_exposure_usd"] == pytest.approx(0.04)
+    assert usage.today()["paid_usd"] == 0
+    assert usage.today()["paid_unknown"] == 1
     store = paid.AuthorizationStore(fresh_db)
     store.create({"authorization_id": "PA-x", "subject": "matematicas", "objective_code": "M09", "questions": 1,
                   "model": PAID, "estimate": {"status": "ok"}})
