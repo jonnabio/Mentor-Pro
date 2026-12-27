@@ -248,3 +248,32 @@ def test_no_web_route_reaches_paid_approval_or_cost_commands(synthetic_client):
     importers = [p.relative_to(REPO).as_posix() for p in (REPO / "app").rglob("*.py")
                  if pattern.search(p.read_text(encoding="utf-8"))]
     assert sorted(importers) == ["app/llm/costs.py", "app/practice/seed_bank.py"]
+
+
+@pytest.mark.parametrize("liability", [None, 0.0])
+def test_missing_paid_cost_blocks_admission_even_without_a_positive_hold(liability):
+    fake = Billing()
+    client, usage = make(fake), history()
+    grant, _ = grant_for(client, usage)
+    usage.add(row(tier="paid", cost_usd=None, cost_source="missing", liability_usd=liability))
+    assert usage.today()["paid_unknown"] == 1
+    result = route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test")
+    assert result.status == "budget_blocked" and not fake.chat_models()
+
+
+def test_postgres_unknown_paid_cost_survives_migration(fresh_db):
+    from datetime import datetime, timezone
+
+    usage = UsageStore(fresh_db)
+    stamp = datetime.now(timezone.utc).isoformat()
+    for reason in ("http_401", "http_402"):
+        usage.add(row(tier="paid", status="error", error_kind=reason, started_at=stamp,
+                      cost_usd=None, cost_source="missing"))
+    assert usage.today()["paid_unknown"] == 0
+    usage.add(row(tier="paid", started_at=stamp, cost_usd=None, cost_source="missing"))
+    assert usage.today()["paid_unknown"] == 1
+    migrations.apply(fresh_db)
+    usage = UsageStore(fresh_db)
+    assert usage.today()["paid_unknown"] == 1
+    usage.add(row(tier="paid", started_at=stamp, cost_usd=None, cost_source="missing", liability_usd=0))
+    assert usage.today()["paid_unknown"] == 2

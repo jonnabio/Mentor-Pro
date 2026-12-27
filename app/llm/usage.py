@@ -212,12 +212,10 @@ class UsageStore:
                       COALESCE(SUM(COALESCE(cost_usd, {liability}, 0))
                                FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked'), 0) AS paid_exposure,
                       COUNT(*) FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked' AND cost_usd IS NULL
-                                       AND {liability_unknown}) AS paid_unknown
+                                       AND COALESCE(error_kind, '') NOT IN ('http_401', 'http_402')) AS paid_unknown
                FROM llm.usage_record WHERE started_at >= date_trunc('day', %s::timestamptz AT TIME ZONE 'UTC')
                      AT TIME ZONE 'UTC'""".format(
-                         liability="liability_usd" if self.migrated else "NULL",
-                         liability_unknown="liability_usd IS NOT NULL AND liability_usd > 0"
-                         if self.migrated else "FALSE"), (stamp,)
+                         liability="liability_usd" if self.migrated else "NULL"), (stamp,)
         ).fetchone()
         return {"requests": row["requests"], "paid_usd": float(row["paid_usd"]),
                 "paid_exposure_usd": float(row["paid_exposure"]), "paid_unknown": row["paid_unknown"]}
@@ -289,7 +287,7 @@ class MemoryUsageStore:
             "paid_usd": sum(r["cost_usd"] or 0 for r in paid),
             "paid_exposure_usd": sum(paid_exposure(r) for r in paid),
             "paid_unknown": sum(1 for r in paid if r["status"] != "budget_blocked" and r["cost_usd"] is None
-                                and (r.get("liability_usd") or 0) > 0),
+                                and r.get("error_kind") not in ("http_401", "http_402")),
         }
 
     def token_profile(self, days: int) -> dict[str, dict[str, float]]:

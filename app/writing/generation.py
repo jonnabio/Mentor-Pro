@@ -558,7 +558,7 @@ def generate_exercise(client: OpenRouterClient, usage_store: Store, catalog: psy
         reviewed = review_route(client, usage_store, review_messages(g, exercise), RUBRIC_MAX_TOKENS,
                                 attempt.request_id, generator, gate)
         attempt.usage += reviewed.records
-        if reviewed.status != "ok":
+        if reviewed.status != "ok" and not same_model_review(generator, reviewed):
             attempt.status, stop = "unavailable", _stop_reason(reviewed)
             attempt.reasons.append(f"review {reviewed.status}: {reviewed.message}")
             _record(writing_store, g, attempt)
@@ -612,6 +612,11 @@ def same_model_review(generator: str | None, reviewed: RouteResult) -> str | Non
     """RCA-004: W08 is an independent review (ADR-020). Reviews exclude the generator from routing (T029); this
     is the second defense: a review that still comes from the generator, under any id variant, is refused."""
     final = reviewed.final
+    # The router discards mismatched content. Keep the W08 rejection evidence on exhaustion.
+    if reviewed.status == "exhausted":
+        for record in reviewed.records:
+            if record.get("error_kind") == "model_mismatch" and same_model(generator, record.get("model_used")):
+                return "review not independent: the responding model generated the exercise"
     for reviewer in ((final.model_used, final.model_requested) if final else ()):
         if same_model(generator, reviewer):
             return f"review not independent: {reviewer} also generated the exercise"

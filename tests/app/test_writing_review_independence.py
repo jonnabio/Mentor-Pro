@@ -44,3 +44,9 @@ def test_same_model_review_helper():
     assert generation.same_model_review("gen/a:beta", same)  # T031: a variant id is the same model
     assert generation.same_model_review("other/x:free", same) is None
     assert generation.same_model_review(None, same) is None
+    mismatch = {"error_kind": "model_mismatch", "model_used": "gen/a:beta"}
+    for status in ("budget_blocked", "auth_error", "payment_required"):
+        stopped = RouteResult(status=status, records=[mismatch])
+        assert generation.same_model_review("gen/a:free", stopped) is None
+    exhausted = RouteResult(status="exhausted", records=[mismatch])
+    assert generation.same_model_review("gen/a:free", exhausted)
