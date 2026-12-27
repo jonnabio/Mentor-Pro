@@ -1,11 +1,169 @@
-# Active Context: 2026-11-28 (T073 in dev; Gate C pending)
+# Active Context: 2026-12-27 (RCA-011 open, T071/T073 Gate C pending)
+
+## PR 91 independent review correction
+
+Require generator family exclusion and verify resolved provider tags or
+unique display names against model-specific endpoint metadata. Preserve
+T055 spend on rejection. The isolated pilot has 96 exact answer matches,
+three disagreements and one multiple answer. No human approval inferred.
+Supervised replenishment only, pending separate administrator approval.
+Keep the scheduler paused and automatic eligibility off. No recovery
+claim until a genuine production operation succeeds.
+
+## Phase 3D educational qualification, December 26
+
+Phase 3C ended at 100 machine-accepted candidates. Additional cost was
+USD 0.001968124 for 33 paid sends. Pilot spend was USD 0.064545091,
+with total exposure USD 0.06777697. No further paid calls authorized.
+The frozen 3C-1 evaluation awaits independent blind answers and human
+adjudication. CR-095 has a stale position reference and CR-097 a solver
+disagreement. Do not alter those originals. RCA-012 now protects indirect
+position references. Rubric 1.2.0 supplies curriculum and rationales.
+Its educational effect remains unmeasured. Keep qualification, RCA-011,
+RCA-012 and integration open. T071-T074 and production remain unchanged.
+
+## Phase 3B educational qualification, December 25
+
+Paid pilot at fcd7cb8 stopped at 597/600 requests. Administrator grants
+settled with USD 0.06580883 exposure. 94 distinct machine passes await
+human evaluation. No tutor approvals. Six unresolved math slots.
+RCA-012 addresses answer position locally. RCA-011 remains open.
+Additional paid requests require PO authorization within USD 2 total.
+No integration or release pending qualification. T071-T074 unchanged.
+
+## Phase 2 authorized routing, December 24
+
+ADR-040 extends T055 with optional role pools and aggregate pilot limits.
+Only synthetic qualification data and mocked calls are in scope. No model
+is approved for live use here. Keep recurring paid work disabled pending
+a monthly limit decision. RCA-011 and T071/T073 Gate C remain open.
+
+## Phase 1 reliability corrections, December 24
+
+PO direction favors economical paid models for authorized replenishment.
+Stop broad free model searches. T055 still requires specific approval.
+ADR-039 covers atomic daily and operation reservations. RCA-011 remains
+open. Scheduler, eligibility and T071-T074 evidence remain unchanged.
+
+## Phase 3 handoff 2026-12-24
+
+- Branch `fix/free-generation-recovery` addresses stale cooldown outcomes,
+  shared UTC reservations and safe telemetry. See ADR-039 and RCA-011.
+- [Free screen](../progress/evaluations/EVAL-20261224-01.md) used seven
+  chat requests and three catalog reads. No model qualified. No production
+  changes, new student activity or tutor decisions by the agent.
+- Keep the incident open until genuine generated practices complete.
+  Preserve free-only operation, paused scheduler and eligibility off.
+  T071 and T073 remain pending. All prior acceptance qualifications stand.
+
+## Incident handoff 2026-12-21
+
+- [RCA-011](../rca/RCA-011-generation-endpoints.md) records a failed
+  free generation pool. Production is still v2026.11.30-1. Seven failed
+  sessions, 70 free calls and zero successful completions in the incident.
+- Local branch `fix/free-generation-recovery` contains proposed routing
+  and monitoring changes. No production release or configuration change.
+- Check the [candidate screen](../progress/evaluations/EVAL-20261221-01.md)
+  before any model decision. Use `scripts/dev/generation_health.sql` for
+  passive checks. No paid routing, scheduler or eligibility changes.
+- The November 30 acceptance record below stands, including the T072
+  qualification. No T071 or T073 Gate C decision in this investigation.
+
+## Prior handoff 2026-11-30
 
 ## Session Metadata
 
-- **Last Updated:** 2026-11-28, T073 integration.
-- **Active Role:** none; waiting for PO decisions.
-- **Mode:** T073 merged into `dev`; Gate A and Gate B not authorized.
-  Consolidated Gate C (T071, T072) still pending.
+- **Last Updated:** 2026-11-30, session close after T073/T074 release.
+- **Active Role:** none; waiting for PO acceptance actions.
+- **Mode:** `v2026.11.30-1` deployed. T072 and T074 production-accepted;
+  T071 and T073 Gate C pending.
+
+## Handoff 2026-11-30 (supersedes the sections below where they differ)
+
+### Completed (2026-11-30)
+
+- **T074 exact question count (RCA-010, ADR-013 amendment 2026-11-29):**
+  a new practice ends `complete` or `failed`, never partial; failed
+  practices expose no questions, refuse answers and reports, and offer
+  "Intentar de nuevo"; bank items of failed sessions don't count as seen.
+  PR #88, head `f1e36a3`, merged into `dev` as
+  `186f50926f5d2331f2d554bac5365e9a159175e0`; `dev` CI 46283754843
+  (1199 passed, browser executed=32 skipped=0). PR #88 also carried the
+  T071/T073 records (PR #86 content).
+- **Gate A (`PO-T073-T074-GATE-A-2026-11-29`):** release PR #89, head
+  `186f509`, PR CI 46331609474; merged into `main` as
+  `980cc4eeca390f781bb9f25a7fd1516f31d0a993`; `main` CI 46332860611
+  (incl. Tag and Release). Release `v2026.11.30-1`; image
+  `ghcr.io/jonnabio/mentor-pro@sha256:1eeb958ed9a7c2e0d6041a64a57b4e5b68830b9dced831ea9dde628977aafb64`;
+  manifest sha256
+  `ef5e85f75175086dda65927bcae9f60525e5ed689dfdfc63a76eb081c9383225`.
+  Labels checked in GHCR: version, revision, `report-holds=1`, schema
+  `0001..0001`. `dev` fast-forwarded to `980cc4e`.
+- **Gate B (`PO-T073-T074-GATE-B-2026-11-29`, window
+  `T073-T074-CORRECTIVE-2026-11-29`):** helper hashes match `980cc4e`;
+  preflight `DEPLOY COMPATIBLE`, report holds enforced; backup
+  `/var/backups/mentor-pro/mentor_pro_2026-11-30_013127.dump`
+  (sha256 `3f95f53c…58c0c`, restore-verified); `DEPLOY OK` at
+  2026-11-30T01:31:48Z; smoke 13/13; app and tutor on the approved digest;
+  served `app.js` has `report-skip` and `progress-retry`. Fingerprints
+  `~/t072-helper/fp_t074_pre.txt` and `fp_t074_post.txt` identical
+  (sorted).
+- **Gate C:**
+  - **T074 PASS:** sessions `38fb88d0` (Estudios Sociales) and `23bd4a6c`
+    (Matemáticas) `complete`, 5/5 slots and items. Failure path: CI only.
+  - **T072 PASS with qualification:** reports 1 and 2 resolved `retained`
+    by the tutor account at 01:38:03Z and 01:38:16Z (PO confirmed the
+    decisions as intentional). Qualification: no production snapshot
+    captured the held state immediately before resolution; that
+    observation is not claimed as verified in production. Creation, hold
+    and resolution are covered by regression tests.
+  - **T071 BLOCKED:** no tutor approvals since 2026-11-22 (before T071
+    deploy); 75 accepted questions await review.
+  - **T073 BLOCKED:** no report made since the deploy; skip is client
+    side, so evidence is a report on an unanswered slot followed by later
+    answers in that session.
+
+### Current State (2026-11-30)
+
+- **Production:** `v2026.11.30-1` (`@sha256:1eeb958e…aafb64`), healthy,
+  schema `0001`. Previous release `v2026.11.24-1` (rollback allowed by
+  label).
+- **Flags:** automatic eligibility off (unset), `OPENROUTER_ALLOW_PAID=false`,
+  scheduler paused (reason unchanged). No open reports.
+- **Branches:** `main` = `980cc4e`; `dev` = `980cc4e` plus this handoff
+  commit.
+- **Tasks:** T072 and T074 `done`; T071 and T073 `review`.
+
+### Next Steps (2026-11-30)
+
+1. PO/tutor: approve-all on production (T071) and, as a student, report an
+   unanswered question, skip it and finish (T073).
+2. Agent: read-only Gate C recheck for T071 and T073 against
+   `~/t072-helper/fp_t072_close.txt`; then mark them `done`.
+3. Close PR #86 (its content is in `dev` via PR #88).
+4. Add `docs/progress/task_T074_result.md` with the evidence above.
+
+### Blockers/Issues (2026-11-30)
+
+- T071 and T073 lack production evidence (see Gate C).
+- T074 trade-off: non-bank-only subjects now show a failure screen instead
+  of a short practice; each retry uses free daily budget (200/day).
+- Bank items picked for a failed practice stay stored; hidden from the
+  student but still counted in tutor practice results.
+- The legacy rollback write barrier is untested in production.
+- Scheduler resumption and automatic eligibility need PO decisions.
+
+### Notes (2026-11-30)
+
+- Production access: `ssh jonnabio@100.64.84.15`; only
+  `sudo -n /usr/local/lib/mentor-pro/mentorpro status|smoke|backup|verify-backup|preflight|deploy|rollback`.
+- Fingerprint: `cd ~/t072-helper && bash fp.sh <out-file>` (an output
+  file argument is required); compare with `sort` because environment
+  line order varies.
+- Read-only psql: `docker exec -i mentor-pro-postgres-1 psql -U
+  mentor_pro_admin -d mentor_pro -X -A -q`.
+- Release dates come from Release Identity in UTC (`v2026.11.30-1` was
+  built on the evening of 2026-11-29 local time).
 
 ## Handoff 2026-11-28 (supersedes the sections below where they differ)
 

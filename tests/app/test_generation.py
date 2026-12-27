@@ -88,7 +88,7 @@ class FakeLlm:
         self.calls.append((purpose, body["model"]))
         self.max_tokens.setdefault(purpose, []).append(body["max_tokens"])
         return httpx.Response(200, json={
-            "id": f"gen-{len(self.calls)}", "model": body["model"], "provider": "Fake",
+            "id": f"gen-{len(self.calls)}", "model": body["model"], "provider": getattr(self, "provider_name", "Fake"),
             "choices": [{"message": {"content": content}}],
             "usage": {"prompt_tokens": 900, "completion_tokens": 300, "cost": self.cost}})
 
@@ -156,11 +156,48 @@ def test_t065_generation_prompt_states_subject_difficulty(catalog_conn, subject)
 
 def test_t065_rubric_judges_against_the_unchanged_definition(catalog_conn):
     """Independent difficulty validation is unchanged: the rubric never sees the generator's criteria."""
-    item = {"stimulus": {"type": "none"}, "stem": "¿?", "options": [], "answer_key": "A", "explanation": ""}
+    item = MATH_ITEM
     user = prompts.rubric_messages(bundle(catalog_conn), item, "hard")[1]["content"]
     assert prompts.DIFFICULTY_RULES["hard"] in user
     assert not any(c["hard"] in user for c in prompts.SUBJECT_DIFFICULTY.values())
-    assert prompts.RUBRIC_PROMPT_VERSION == "1.1.0"
+    assert prompts.RUBRIC_PROMPT_VERSION == "1.2.0"
+
+
+@pytest.mark.parametrize("criterion,score", [("distractor_quality", 0), ("clarity", 1)])
+def test_pilot_review_context_and_gate(catalog_conn, criterion, score):
+    # CR-098 adapted to a synthetic proof. The explanation for 11 actually gives 13.
+    item = {**MATH_ITEM, "stem": "¿Cuánto es 144 dividido entre 12?",
+            "stimulus": {"type": "text", "text": "Cada grupo recibe la misma cantidad."},
+            "options": [{"label": k, "text": v} for k, v in zip("ABCD", ["11", "12", "13", "10"])],
+            "subject_checks": {"math": {"expression": "144 / 12"}},
+            "explanation": "Dividir 144 entre 12 da 12.",
+            "distractor_rationales": {"A": "Error al sumar 1 al resultado correcto",
+                                       "C": "Suma uno.", "D": "Resta dos."}}
+    ground = bundle(catalog_conn)
+    user = prompts.rubric_messages(ground, item, "easy")[1]["content"]
+    context, payload = user.split("ÍTEM:\n")
+    curriculum = json.loads(context.split("CURRÍCULO:\n")[1])
+    assert curriculum["conceptos"] == ground.objective["concepts_es"]
+    assert curriculum["evidencia"] == ground.evidence["text_es"]
+    assert curriculum["objetivo"] == ground.objective["text_es"]
+    for field in ("options", "stimulus", "stem", "explanation", "answer_key", "distractor_rationales"):
+        assert json.loads(payload)[field] == item[field]
+    blind = str(prompts.solve_messages(item))
+    assert "Error al sumar" not in blind and "answer_key" not in blind
+    fake = FakeLlm([item], rubric={**RUBRIC_OK, criterion: score})
+    out = generate_one(client_for(fake), MemoryUsageStore(), ground, "easy")
+    assert out.validation["math_proven"]
+    assert out.status == "rejected" and criterion in str(out.reasons)
+
+
+def test_conflicting_pilot_stimulus_is_visible_to_reviewer(catalog_conn):
+    # Trial 228. The keyed ratio alone cannot establish clarity or alignment.
+    item = {**MATH_ITEM, "stimulus": {"type": "text", "text": (
+        "Cada jugo se vende en vasos de 250 ml. Se vendieron 4 jugos de 250 ml y 3 de 500 ml.")},
+            "stem": "¿Qué fracción de los jugos era de 250 ml?"}
+    user = prompts.rubric_messages(bundle(catalog_conn), item, "easy")[1]["content"]
+    assert item["stimulus"]["text"] in user and item["stem"] in user
+    assert "contradicciones" in user and "una respuesta defendible" in user
 
 
 # ---------------------------------------------------------------- parsing
@@ -204,6 +241,7 @@ def test_wrong_math_key_is_rejected_after_retry(catalog_conn):
     assert any("M03" in r for r in outcome.reasons)
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_reading_item_needs_agreeing_blind_solve(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="B")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -214,6 +252,7 @@ def test_reading_item_needs_agreeing_blind_solve(catalog_conn):
     assert solve_model != gen_model  # blind solve uses a different model
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_solve_disagreement_rejects(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -221,6 +260,7 @@ def test_solve_disagreement_rejects(catalog_conn):
     assert any("independent solve chose C" in r for r in outcome.reasons)
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_every_attempt_reason_is_recorded(catalog_conn):
     fake = FakeLlm([READING_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn, "espanol", "EL01"), "medium")
@@ -272,6 +312,7 @@ def test_dev_endpoint_disabled_by_default(synthetic_client):
     assert response.status_code == 404
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_dev_endpoint_accepted(synthetic_client):
     client, store = dev_app(synthetic_client, FakeLlm([MATH_ITEM]))
     data = client.post("/api/dev/questions/generate",
@@ -282,6 +323,7 @@ def test_dev_endpoint_accepted(synthetic_client):
     assert len(store.rows) == 1
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_dev_endpoint_rejected_is_labelled(synthetic_client):
     bad = {**MATH_ITEM, "answer_key": "A", "distractor_rationales": {"B": "x x x", "C": "x x x", "D": "x x x"}}
     client, _ = dev_app(synthetic_client, FakeLlm([bad]))
@@ -352,6 +394,7 @@ PROPERTY_ITEM = {
 }
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_property_question_needs_agreeing_blind_solve(catalog_conn):
     fake = FakeLlm([PROPERTY_ITEM], solve="D")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn), "medium")
@@ -361,6 +404,7 @@ def test_property_question_needs_agreeing_blind_solve(catalog_conn):
     assert "solve" in [p for p, _ in fake.calls]
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_property_question_rejected_when_blind_solve_disagrees(catalog_conn):
     fake = FakeLlm([PROPERTY_ITEM], solve="C")
     outcome = generate_one(client_for(fake), MemoryUsageStore(), bundle(catalog_conn), "medium")
@@ -382,6 +426,7 @@ def test_property_question_rejected_when_blind_solve_unavailable(catalog_conn):
 
 # ---------------------------------------------------------------- per-purpose output limits (T011)
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_only_generation_uses_the_configurable_limit(catalog_conn):
     fake = FakeLlm([READING_ITEM])
     client = OpenRouterClient(LlmSettings(api_key=KEY, generation_max_tokens=7000),

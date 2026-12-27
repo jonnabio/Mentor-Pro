@@ -48,3 +48,9 @@ def _reset_model_cooldown():
     COOLDOWN.clear()
     yield
     COOLDOWN.clear()
+
+
+@pytest.fixture()
+def fixed_option_order(monkeypatch):
+    """Use only for scenarios scripted with literal answer labels."""
+    monkeypatch.setattr("app.generation.option_order._shuffle", lambda options: None)

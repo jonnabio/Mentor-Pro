@@ -314,3 +314,80 @@ guards:
     review_triggers:
       - "Changes to JobQueue._run, store.finish, message_es, retry_request or seen_questions"
       - "A new way to create a practice session"
+
+  - id: RCA-011
+    title: "Repeated generation calls against unavailable free endpoints"
+    severity: high
+    created: 2026-12-21
+    rca_file: docs/rca/RCA-011-generation-endpoints.md
+    guarded_files:
+      - app/llm/router.py
+      - app/llm/cooldown.py
+      - app/llm/paid.py
+      - app/llm/paid_policy.py
+      - app/llm/budget.py
+      - app/llm/usage.py
+      - app/llm/client.py
+      - app/llm/settings.py
+      - app/generation/pipeline.py
+      - app/generation/practice_set.py
+      - app/practice/seeding.py
+      - app/practice/replenishment.py
+      - app/practice/replenish_schedule.py
+      - scripts/dev/generation_health.sql
+    invariants:
+      - "A free question 404 skips that endpoint temporarily without disabling review or writing"
+      - "A pool exhausted by 404 and 429 stops further slots and never adds an unapproved model"
+      - "Every sent attempt counts against budget and recovered endpoints can be retried"
+      - "No recent generation is unknown and bank hits do not establish provider health"
+      - "Newest admitted definitive response wins even when concurrent responses finish out of order"
+      - "Success clears obsolete failure state and the first eligible request after expiry may retry"
+      - "Independent database users reserve before sending and never hold a lock across HTTP"
+      - "Paid-first bank seeding requires a grant and independent validation with tutor holds intact"
+      - "Exclude generator aliases before dispatch and on response, verify approved provider identity and settle rejected calls"
+      - "Approved role prices and cross-operation batch ceilings bound all paid policy fallbacks"
+      - "T055 holds and daily spend reserve and settle together, retaining unknown liabilities"
+      - "Attempt diagnostics include purpose and cost without credentials or student data"
+      - "Ambiguous sends stay counted until UTC reset and retries and fallbacks reserve separately"
+      - "No identical question retry after truncation with zero visible output"
+      - "Complete eligible bank practices still require no provider requests"
+    tests:
+      - tests/app/test_generation_reliability.py
+      - tests/app/test_question_generation_fallback.py
+      - tests/app/test_practice_api.py
+      - tests/app/test_generation_health.py
+      - tests/app/test_generation_coordination.py
+      - tests/app/test_spending_coordination.py
+      - tests/app/test_paid_routing.py
+      - tests/app/test_paid_approval.py
+      - tests/app/test_paid_migration_and_exposure.py
+      - tests/app/test_question_bank.py
+      - tests/app/test_practice_set.py
+      - tests/app/test_replenish_schedule.py
+    standard_rule: "Question engine section 8 and ADR-009"
+    review_triggers:
+      - "Changes to provider cooldown, routing, generation stops or health reporting"
+
+  - id: RCA-012
+    title: "Model answer positions propagated unchanged into validated questions"
+    severity: high
+    created: 2026-12-25
+    rca_file: docs/rca/RCA-012-answer-positions.md
+    guarded_files:
+      - app/generation/pipeline.py
+      - app/generation/option_order.py
+      - app/generation/prompts.py
+      - app/generation/parsing.py
+    invariants:
+      - "Relabel only new eligible drafts, before checking, solving or review"
+      - "The key and every rationale follow the same option text"
+      - "Preserve prose, stimulus, source references, historical items and student answers"
+      - "Keep malformed or position-dependent data out of the shuffle"
+      - "Provide rationales and curriculum to review while keeping the solver blind"
+    tests:
+      - tests/app/test_option_order.py
+      - tests/app/test_generation.py
+      - tests/app/test_question_bank.py
+    standard_rule: "ADR-010 option ordering amendment and question engine section 8"
+    review_triggers:
+      - "Changes to option order, validation sequence or label mappings"

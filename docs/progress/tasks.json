@@ -2121,7 +2121,7 @@
       "id": "T072",
       "name": "Automatic question eligibility (flagged) and student-initiated reports",
       "objective": "Validated questions become eligible without tutor approval behind MENTOR_PRO_AUTO_ELIGIBILITY (default off); students report a question (held from new practices until the tutor retains or quarantines it); scheduler skips while open reports reach MENTOR_PRO_REPORT_PAUSE (ADR-038). Deploy/rollback refuse an image without the report-hold capability label while reports are open (ADR-038 D6).",
-      "status": "review",
+      "status": "done",
       "role": "Developer",
       "files": {
         "create": [
@@ -2183,7 +2183,7 @@
       "id": "T074",
       "name": "Exact question count: new practices are complete or failed (RCA-010)",
       "objective": "A new practice never becomes usable with fewer questions than selected: it ends complete or failed, never partial; failed practices expose no questions and offer 'Intentar de nuevo' with the same configuration (ADR-013 amendment, PO 2026-11-29).",
-      "status": "in_progress",
+      "status": "done",
       "role": "Developer",
       "files": {
         "create": [

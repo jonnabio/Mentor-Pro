@@ -132,3 +132,14 @@ rejected, and the key must not reach students before they answer.
 
 - [ADR-006](ADR-006-curriculum-baseline-v1.md), [ADR-009](ADR-009-openrouter-integration.md)
 - Report: `docs/progress/task_T006_result.md`
+
+## Amendment 2026-12-25, RCA-012
+
+Randomize eligible four-option drafts once after parsing and before the
+deterministic checker, blind solve, rubric and persistence. Relabel each
+option, its key and the corresponding distractor rationale together.
+Keep the order for suspected prose references or malformed structures.
+No renumbering on read, delivery, grading, revalidation or tutor review.
+This protects historical answers, content hashes and recorded decisions.
+The transform is independent per draft. It cannot ensure exact balance
+in a small sample or remove bias in position-sensitive items.

@@ -221,3 +221,65 @@ def test_malformed_output_never_enters_a_set(catalog_conn):
                          settings=LlmSettings(api_key=KEY, max_requests_per_day=10_000))
     assert all(s.status == "failed" and s.item is None for s in result.slots)
     assert result.status == "partial"
+
+
+def test_missing_endpoint_skips_only_generation_then_recovers():
+    clock = Clock()
+    cooldown = ModelCooldown(clock)
+    primary, fallback = "acme/big:free", "acme/small:free"
+    fake = FakeOpenRouter({primary: [(404, {}, {}), (200, completion(primary), {})]})
+    client, _ = make(fake)
+    store = MemoryUsageStore()
+    for purpose, question in (("generation", True), ("generation", True), ("review", False),
+                              ("generation", False)):
+        assert route(client, store, MSG, purpose, cooldown=cooldown, question_generation=question).status == "ok"
+    assert fake.chat_models() == [primary, fallback, fallback, primary, primary]
+    clock.now += 301
+    assert route(client, store, MSG, "generation", cooldown=cooldown, question_generation=True).status == "ok"
+    assert fake.chat_models()[-1] == primary
+    assert len(store.records) == 6
+
+
+@pytest.mark.parametrize("code,expected,calls", [(404, "provider_unavailable", 4), (401, "provider_auth_error", 1)])
+def test_provider_incident_stops_set_and_accounts_for_attempts(catalog_conn, code, expected, calls):
+    class Incident(FakeLlm):
+        def _respond(self, request):
+            if request.url.path.endswith("/chat/completions"):
+                model = json.loads(request.content)["model"]
+                return httpx.Response(code if model == "gen/a:free" else 429, json={})
+            return super()._respond(request)
+
+    fake = Incident([])
+    result, _, usage, _ = run_set(catalog_conn, fake, SetLimits(concurrency=1),
+                                  settings=LlmSettings(api_key=KEY, max_retries=2))
+    assert result.stop_reason == expected
+    assert [len(slot.requests) for slot in result.slots] == [1, 0, 0, 0, 0]
+    assert len(usage.records) == calls
+    assert all(r["tier"] == "free" for r in usage.records)
+    if code == 404:
+        again, _, second, _ = run_set(catalog_conn, fake, SetLimits(concurrency=1))
+        assert again.stop_reason == expected and not second.records
+
+
+def test_delisted_pool_never_calls_a_substitute_or_paid_endpoint():
+    fake = FakeOpenRouter()
+    client, _ = make(fake, allow_paid=True, paid_model="acme/pro")
+    store = MemoryUsageStore()
+    result = route(client, store, MSG, "generation", models=("missing/a:free",), question_generation=True)
+    assert result.status == "endpoints_unavailable"
+    assert "missing/a:free" in result.message
+    assert not store.records and not fake.chat_models()
+
+
+def test_discovery_failure_stops_before_chat(catalog_conn):
+    requests = []
+
+    def unavailable(request):
+        requests.append(request.url.path)
+        return httpx.Response(503, json={})
+
+    result, _, usage, _ = run_set(catalog_conn, unavailable, SetLimits(concurrency=1),
+                                  settings=LlmSettings(api_key=KEY, max_retries=0))
+    assert result.stop_reason == "provider_discovery_error"
+    assert len(requests) == 1 and requests[0].endswith("/models")
+    assert not usage.records
