@@ -221,6 +221,7 @@ def decide(rows, quarantine=()):
              "reason": "wrong_key" if r["cell"] in quarantine else ""} for r in rows]
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_review_gate_quarantines_reviews_the_replacement_and_keeps_all_evidence(url, catalog_conn):
     batch_id = seed_run(url, catalog_conn, FakeLlm([item(i) for i in range(6)]))["batch_id"]
     with pytest.raises(seeding.SeedError):
@@ -310,6 +311,7 @@ def test_targeted_run_generates_only_the_objectives_planned_gaps_and_resumes(url
     assert rest["run"]["generated"] == TARGET - 2 and rest["status"] == "filled"
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_an_individually_approved_question_is_served_from_an_open_batch(url, catalog_conn):
     batch_id = targeted(url, catalog_conn, "M02")["batch_id"]
     export = seeding.item_review_export(url, catalog_conn, batch_id)

@@ -187,8 +187,11 @@ def assert_unusable(client, data):
     (FakeRunner(accepted=2, stop_reason="daily_budget"), "daily_budget", "límite diario"),
     (FakeRunner(accepted=3, stop_reason="set_call_limit"), "set_call_limit", "límite de solicitudes"),
     (FakeRunner(accepted=1, stop_reason="llm_unavailable"), "llm_unavailable", "no respondió"),
+    (FakeRunner(accepted=1, stop_reason="provider_unavailable"), "provider_unavailable", "No hay modelos"),
+    (FakeRunner(accepted=0, stop_reason="provider_auth_error"), "provider_auth_error", "administrador"),
+    (FakeRunner(accepted=0, stop_reason="provider_discovery_error"), "provider_discovery_error", "consultar"),
     (FakeRunner(accepted=2, stop_reason="provider_rate_limited"), "provider_rate_limited", "saturado"),
-], ids=["quality", "budget", "call_limit", "unavailable", "rate_limited"])
+], ids=["quality", "budget", "call_limit", "unavailable", "missing", "auth", "discovery", "rate_limited"])
 def test_a_short_generation_fails_with_no_usable_questions(synthetic_client, runner, reason, text):
     """T074 (RCA-010): a new practice is complete or failed; a short result is never handed to the student."""
     client = practice_client(synthetic_client, runner)

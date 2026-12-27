@@ -115,6 +115,7 @@ def test_every_provider_request_is_recorded_and_counted_against_the_daily_budget
     assert [r["status"] for r in usage.records] == ["timeout", "timeout", "budget_blocked"]
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_independent_solve_still_avoids_the_model_that_generated(catalog_conn):
     fake, usage = Provider([PROPERTY_ITEM], {PRIMARY: "timeout"}, solve="D"), MemoryUsageStore()
     outcome = generate_one(client_for(fake), usage, bundle(catalog_conn), "medium")

@@ -37,6 +37,9 @@ every slot is grounded before the pool starts.
 
 ### Atomic budgets (`app/llm/budget.py`)
 
+Amended by [ADR-039](ADR-039-shared-generation-reservations.md). The
+original process-local design below is retained for historical context.
+
 `BudgetGate.acquire(tier)` runs under one lock before **every HTTP attempt**
 (the client calls a `before_attempt` hook, including on retries). It refuses
 when persisted usage plus reservations in flight reaches the daily request

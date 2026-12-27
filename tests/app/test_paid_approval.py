@@ -38,6 +38,9 @@ class Billing(FakeOpenRouter):
 
     def __call__(self, request):
         path = request.url.path
+        if path.endswith("/endpoints"):
+            endpoints = getattr(self, "endpoints", [{"tag": "AcmeHost", "provider_name": "AcmeHost"}])
+            return httpx.Response(200, json={"data": {"endpoints": endpoints}})
         if path.endswith("/credits"):
             self.credit_auth.append(request.headers["Authorization"])
             return httpx.Response(self.credits[0], json=self.credits[1])

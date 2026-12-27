@@ -200,6 +200,18 @@ consent.
 
 ---
 
+### Amendment proposed 2026-12-21 (RCA-011)
+
+ADR-039 refines the concurrency rules below.
+
+A 404 from a free question completion suppresses that model for five minutes
+in the local worker. Treat it as temporary and scoped to question generation.
+Review, solving and writing keep their own routing. Preserve the existing 429
+cooldown and ordered fallbacks. Abort additional slots when all endpoints
+are missing or cooling, or on authentication or discovery failure. Allow
+in-flight calls to finish and account for them. Never remove validation,
+increase paid access or choose a new model based on catalog uptime.
+
 ## Consequences
 
 ### Positive
@@ -221,3 +233,9 @@ consent.
 
 - [ADR-004](ADR-004-web-app-stack.md), [ADR-008](ADR-008-practice-configuration-api.md)
 - Report: `docs/progress/task_T005_result.md`
+
+## Amendment for authorized bank replenishment
+
+[ADR-040](ADR-040-authorized-bank-routing.md) governs paid-first seeding
+under a claimed T055 grant, qualified independent role pools and shared
+batch ceilings. Free student routing and tutor release gates are unchanged.

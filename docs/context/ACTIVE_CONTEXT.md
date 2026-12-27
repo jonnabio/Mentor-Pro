@@ -1,4 +1,75 @@
-# Active Context: 2026-11-30 (v2026.11.30-1 in production; T071/T073 Gate C pending)
+# Active Context: 2026-12-27 (RCA-011 open, T071/T073 Gate C pending)
+
+## PR 91 independent review correction
+
+Require generator family exclusion and verify resolved provider tags or
+unique display names against model-specific endpoint metadata. Preserve
+T055 spend on rejection. The isolated pilot has 96 exact answer matches,
+three disagreements and one multiple answer. No human approval inferred.
+Supervised replenishment only, pending separate administrator approval.
+Keep the scheduler paused and automatic eligibility off. No recovery
+claim until a genuine production operation succeeds.
+
+## Phase 3D educational qualification, December 26
+
+Phase 3C ended at 100 machine-accepted candidates. Additional cost was
+USD 0.001968124 for 33 paid sends. Pilot spend was USD 0.064545091,
+with total exposure USD 0.06777697. No further paid calls authorized.
+The frozen 3C-1 evaluation awaits independent blind answers and human
+adjudication. CR-095 has a stale position reference and CR-097 a solver
+disagreement. Do not alter those originals. RCA-012 now protects indirect
+position references. Rubric 1.2.0 supplies curriculum and rationales.
+Its educational effect remains unmeasured. Keep qualification, RCA-011,
+RCA-012 and integration open. T071-T074 and production remain unchanged.
+
+## Phase 3B educational qualification, December 25
+
+Paid pilot at fcd7cb8 stopped at 597/600 requests. Administrator grants
+settled with USD 0.06580883 exposure. 94 distinct machine passes await
+human evaluation. No tutor approvals. Six unresolved math slots.
+RCA-012 addresses answer position locally. RCA-011 remains open.
+Additional paid requests require PO authorization within USD 2 total.
+No integration or release pending qualification. T071-T074 unchanged.
+
+## Phase 2 authorized routing, December 24
+
+ADR-040 extends T055 with optional role pools and aggregate pilot limits.
+Only synthetic qualification data and mocked calls are in scope. No model
+is approved for live use here. Keep recurring paid work disabled pending
+a monthly limit decision. RCA-011 and T071/T073 Gate C remain open.
+
+## Phase 1 reliability corrections, December 24
+
+PO direction favors economical paid models for authorized replenishment.
+Stop broad free model searches. T055 still requires specific approval.
+ADR-039 covers atomic daily and operation reservations. RCA-011 remains
+open. Scheduler, eligibility and T071-T074 evidence remain unchanged.
+
+## Phase 3 handoff 2026-12-24
+
+- Branch `fix/free-generation-recovery` addresses stale cooldown outcomes,
+  shared UTC reservations and safe telemetry. See ADR-039 and RCA-011.
+- [Free screen](../progress/evaluations/EVAL-20261224-01.md) used seven
+  chat requests and three catalog reads. No model qualified. No production
+  changes, new student activity or tutor decisions by the agent.
+- Keep the incident open until genuine generated practices complete.
+  Preserve free-only operation, paused scheduler and eligibility off.
+  T071 and T073 remain pending. All prior acceptance qualifications stand.
+
+## Incident handoff 2026-12-21
+
+- [RCA-011](../rca/RCA-011-generation-endpoints.md) records a failed
+  free generation pool. Production is still v2026.11.30-1. Seven failed
+  sessions, 70 free calls and zero successful completions in the incident.
+- Local branch `fix/free-generation-recovery` contains proposed routing
+  and monitoring changes. No production release or configuration change.
+- Check the [candidate screen](../progress/evaluations/EVAL-20261221-01.md)
+  before any model decision. Use `scripts/dev/generation_health.sql` for
+  passive checks. No paid routing, scheduler or eligibility changes.
+- The November 30 acceptance record below stands, including the T072
+  qualification. No T071 or T073 Gate C decision in this investigation.
+
+## Prior handoff 2026-11-30
 
 ## Session Metadata
 

@@ -392,7 +392,7 @@ def run(url: str, catalog: psycopg.Connection, baseline: str, subject: str, llm_
                     conn.execute("UPDATE generation.replenishment_request SET calls = calls + %s, last_stop = %s, "
                                  "updated_at = now() WHERE replenishment_id = %s",
                                  (result["calls"], result.get("stop_reason"), r["replenishment_id"]))
-        if result.get("stop_reason") in ("daily_budget", "provider_rate_limited") or \
+        if result.get("stop_reason") in seeding.RUN_STOPS or \
                 (result.get("stop_reason") == "run_call_limit" and not capped):
             stop = result["stop_reason"]
             break

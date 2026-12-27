@@ -81,6 +81,7 @@ def reviews(url, request_id):  # noqa: F811
                             "WHERE request_id = %s", (request_id,)).fetchall()
 
 
+@pytest.mark.usefixtures("fixed_option_order")
 def test_queue_lists_pending_questions_with_key_and_grounding(pending):
     app, batch_id = pending
     out = call(app, "/api/tutor/review/queue").json()

@@ -121,11 +121,13 @@ def test_one_subject_cannot_take_the_whole_tick(db):
     assert out["calls"] == 10
 
 
-def test_budget_stop_ends_the_tick(db):
-    run = FakeRun(calls=1, outcomes={"matematicas": "daily_budget"})
+@pytest.mark.parametrize("reason", ["daily_budget", "provider_unavailable", "provider_rate_limited",
+                                    "provider_auth_error", "provider_discovery_error"])
+def test_budget_or_provider_stop_ends_the_tick(db, reason):
+    run = FakeRun(calls=1, outcomes={"matematicas": reason})
     out = tick(db, run=run)
     assert [s for s, _ in run.seen] == ["espanol", "matematicas"]
-    assert (out["status"], out["reason"]) == ("ok", "daily_budget")
+    assert (out["status"], out["reason"]) == ("ok", reason)
 
 
 def test_busy_subject_is_skipped_and_the_tick_continues(db):

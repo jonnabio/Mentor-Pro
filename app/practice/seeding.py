@@ -31,7 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.allocation import allocate
-from app.generation.practice_set import SetLimits, generate_set
+from app.generation.practice_set import ROUTE_STOPS, SetLimits, generate_set
 from app.generation.validation import duplicate_reason
 from app.practice.bank import INDIVIDUALLY_APPROVED_SQL, QuestionBank
 from curriculum.catalog import PracticeScope, select_objectives
@@ -41,6 +41,7 @@ DEFAULT_TARGET = 100
 SAMPLE_SIZE = 10
 FAIL_QUARANTINES = 3  # this many quarantined sample questions fail the batch review
 REASONS = ("wrong_key", "ambiguous", "off_curriculum", "level", "other")
+RUN_STOPS = ("daily_budget", *ROUTE_STOPS.values())
 BUDGET_STOPS = ("daily_budget", "set_call_limit")
 COMMENT_MAX = 1000  # T068: the tutor's optional comment on a verdict
 REVIEW_LOCK = (4047, 1)  # T068: serializes individual verdicts ((4047, 0) is the replenish tick)
@@ -268,8 +269,8 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
               extra: dict[str, Any] | None = None) -> tuple[int, int, str | None]:
     """Generate gap cells one at a time with the unchanged pipeline; link each accepted, non-duplicate item.
 
-    T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (the paid model is tried after the
-    free models, within the approval ceiling) and its final spend goes to `extra["paid"]`. Without it, a free
+    T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (qualified paid routes run first
+    within the approval ceiling) and its final spend goes to `extra["paid"]`. Without it, a free
     failure adds `extra["paid_option"]` (an offer to request approval, never an automatic switch).
     """
     client, usage_store, generation_store = llm_factory()
@@ -310,8 +311,8 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
                     extra["paid_option"] = option
             if grant is not None and grant.stopped and grant.stopped != "authorization_ceiling":
                 return generated, calls, f"paid_{grant.stopped}"
-            if result.stop_reason == "provider_rate_limited":  # T064: stop the run, do not burn later cells
-                return generated, calls, "provider_rate_limited"
+            if result.stop_reason in ROUTE_STOPS.values():  # T064: stop the run, do not burn later cells
+                return generated, calls, result.stop_reason
             if result.stop_reason in BUDGET_STOPS:  # the set call limit is this run's remaining max_calls
                 return generated, calls, ("run_call_limit" if result.stop_reason == "set_call_limit"
                                           else result.stop_reason)
@@ -330,7 +331,7 @@ def _paid_option(client: Any, result: Any) -> dict[str, Any] | None:
     available = any(r.get("paid_available") for r in requests)
     reasons = sorted({reason for r in requests for a in r["attempts"] for reason in a.get("reasons", [])})
     return {"available": available, "requires_adult_approval": True,
-            "model": client.settings.paid_model if available else None, "free_failure": reasons[:5],
+            "model": client.settings.paid_anchor if available else None, "free_failure": reasons[:5],
             "next_step": ("python -m app.llm.paid estimate --subject <subject> --objective <objective>"
                           if available else "paid generation is disabled (OPENROUTER_ALLOW_PAID=false)")}
 
