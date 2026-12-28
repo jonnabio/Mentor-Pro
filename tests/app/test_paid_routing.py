@@ -322,3 +322,33 @@ def test_generator_cannot_solve_via_a_free_alias():
     fake = Billing(models=models)
     result = route(make(fake), history(), MSG, "independent_solve", exclude=frozenset({"acme/small:free"}))
     assert not fake.chat_models() and result.status != "ok"
+
+
+def test_supplement_scoped_administrator_request_race(fresh_db):
+    migrations.apply(fresh_db)
+    usage, auth = UsageStore(fresh_db), paid.AuthorizationStore(fresh_db)
+    for purpose in paid.WORKFLOW:
+        usage.add(row(purpose=purpose, tokens_in=1000, tokens_out=400, started_at=datetime.now(timezone.utc)))
+    fake = Billing({A: [(200, completion(A, cost=.004), {})]}, models=catalog())
+    client = make(fake, paid_policy=config())
+    scope = {"max_calls": 1, "plan": [{"evidence_id": "E1"}]}
+    out = paid.request_estimate(auth, client, usage, "matematicas", "M09", 1, 1, supplement=scope)
+    aid = out["authorization_id"]
+    with pytest.raises(paid.PaidRefused, match="administrator"):
+        paid.approve(auth, client.settings, aid, .5, "parent")
+    paid.approve(auth, client.settings, aid, .5, "administrator")
+    for changed in (None, dict(scope, max_calls=2), dict(scope, plan=[])):
+        with pytest.raises(paid.PaidRefused, match="scope"):
+            paid.open_grant(auth, client, usage, aid, "matematicas", "M09", supplement=changed)
+    grant = paid.open_grant(auth, client, usage, aid, "matematicas", "M09", supplement=scope)
+    barrier = Barrier(3)
+
+    def race(_):
+        independent = replace(grant, store=paid.AuthorizationStore(fresh_db), _lock=Lock())
+        barrier.wait(timeout=15)
+        return ask(client, UsageStore(fresh_db), independent).status
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        assert sorted(pool.map(race, range(3))) == ["budget_blocked", "budget_blocked", "ok"]
+    assert fake.chat_models() == [A]
+    assert auth.get(aid)["spent_usd"] == pytest.approx(.004)

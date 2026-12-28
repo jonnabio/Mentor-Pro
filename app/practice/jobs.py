@@ -97,6 +97,12 @@ class JobQueue:
             items = []
         stop_reason = None if status == "complete" else (result.stop_reason or "slot_retries_exhausted")
         self.store.finish(session_id, status, stop_reason, result.practice_set_id, items)
+        if status == "failed" and result.practice_set_id:
+            try:
+                from app.practice.replenishment import record_failed
+                record_failed(self.store.url, result.practice_set_id)
+            except Exception as exc:  # noqa: BLE001 - queue failure must not overwrite the terminal session
+                log.error("inventory demand unavailable: %s", type(exc).__name__)
         if stop_reason == "llm_unavailable" or stop_reason in ROUTE_STOPS.values():
             log.warning("generation_degraded set=%s reason=%s", result.practice_set_id, stop_reason)
         log.info("practice job %s finished: %s (%s bank + %s generated of %s)", session_id, status,

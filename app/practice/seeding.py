@@ -266,7 +266,8 @@ def run(url: str, catalog: psycopg.Connection, baseline: str, subject: str, llm_
 def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any], gaps: list[dict[str, Any]],
               llm_factory: Callable[[], tuple], max_calls: int, base: SetLimits,
               paid_opener: Callable[..., Any] | None = None,
-              extra: dict[str, Any] | None = None) -> tuple[int, int, str | None]:
+              extra: dict[str, Any] | None = None,
+              existing: tuple = ()) -> tuple[int, int, str | None]:
     """Generate gap cells one at a time with the unchanged pipeline; link each accepted, non-duplicate item.
 
     T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (qualified paid routes run first
@@ -288,7 +289,7 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
                 return generated, calls, "run_call_limit"
             lock.verify()
             active = _active(links(lock.url, batch["batch_id"]))
-            chosen = [r["item"] for r in active.values()]
+            chosen = [*existing, *(r["item"] for r in active.values())]
             # Prompt-side avoidance stays per objective (stems go into the prompt); D01 below covers the batch.
             same_objective = [r["item"] for c, r in active.items() if objective_of[c] == cell["objective_code"]]
             allocation = [{"workbook_code": cell["objective_code"], "questions": 1, "slots": [
