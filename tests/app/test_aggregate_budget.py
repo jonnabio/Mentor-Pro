@@ -24,8 +24,9 @@ def budget(fresh_db, monkeypatch):
     fake = Billing({A: [(200, completion(A, cost=.004), {})] * 4}, models=catalog())
     client = make(fake, management_key="synthetic", paid_policy=config())
     monkeypatch.setattr(supplement, "QuestionBank", lambda url: None)
-    monkeypatch.setattr(supplement, "allocation", lambda *a: {})
-    monkeypatch.setattr(supplement, "inspect_stock", lambda *a: ({"generate": [{"difficulty": "medium"}],
+    monkeypatch.setattr(supplement, "allocation", lambda *a: {"code": a[3]})
+    monkeypatch.setattr(supplement, "inspect_stock", lambda *a: ({"generate": [{"difficulty": "medium",
+                                               "objective_code": a[2]["code"]}],
                                                                 "required": ["E1"]}, []))
     specs = ["matematicas/M09/medium/8/0.05", "espanol/EL06/medium/8/0.05"]
 
@@ -115,8 +116,46 @@ def test_unsettled_and_unknown_exposure_preserved(budget):
     grant = paid.open_grant(store, client, usage, second, "matematicas", "M09",
                             supplement=store.get(second)["estimate"]["supplement"])
     assert ask(client, usage, grant).status == "budget_blocked"
+    usage.add(row(call_id="unknown", tier="paid", cost_usd=None, cost_source="missing", authorization_id=first,
+                  liability_usd=.049))
     store.settle(first, .049, None)
     decide(pid, "extend", ".1", 12)
     assert ask(client, usage, replace(grant, stopped=None)).status == "budget_blocked"
     assert decide(pid, "status")["unknowns"] == 1
     assert not fake.chat_models()
+    usage.set_cost("unknown", .004)
+    usage.set_cost("unknown", .008)
+    state = decide(pid, "status")
+    assert state["unknowns"] == 0 and state["liability_usd"] == 0
+    assert float(state["actual_usd"]) == .004 and float(state["remaining_usd"]) == .096
+    assert ask(client, usage, replace(grant, stopped=None)).status == "ok"
+
+
+def test_dispatch_uses_remaining_parent_limit(budget, fresh_db, monkeypatch):
+    from argparse import Namespace
+    from app.llm.settings import LlmSettings
+
+    propose, decide, store, client, usage, _ = budget
+    pid = propose()
+    first, second = decide(pid, "approve")["operations"]
+    for i in range(4):
+        usage.add(row(call_id=f"sent-{i}", authorization_id=first, cost_usd=0, tier="paid"))
+    assert store.claim(first)
+    store.finish(first, "consumed", None)
+    monkeypatch.setattr(LlmSettings, "load", lambda: client.settings)
+    monkeypatch.setattr(supplement.queue, "demand", lambda *a, **k: None)
+    monkeypatch.setattr(supplement, "allocation", lambda *a: {"baseline_version": "test", "subject": "espanol"})
+    monkeypatch.setattr(supplement, "create_batch", lambda *a: {"batch_id": "supp-fixture"})
+    scope = store.get(second)["estimate"]["supplement"]
+    monkeypatch.setattr(supplement, "inspect_stock", lambda *a: ({"generate": scope["plan"],
+                        "required": ["E1"], "ready": False}, []))
+    seen = []
+
+    def generate(lock, conn, batch, plan, factory, limit, *args):
+        seen.append(limit)
+        return 0, 0, "run_call_limit"
+
+    monkeypatch.setattr(supplement.seeding, "_generate", generate)
+    args = Namespace(command="dispatch", authorization=pid, approver="administrator", max_calls=0, usd=None, reason="")
+    supplement.budget_command(fresh_db, None, "test", args)
+    assert seen == [4] and scope["max_calls"] == 8

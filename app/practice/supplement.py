@@ -110,7 +110,8 @@ def operate(url, conn, session, args):
             raise paid.PaidRefused("missing, stale or unapproved supplement")
         batch = create_batch(lock, session, plan)
         result = {"objective": args.objective, "difficulty": args.difficulty, "batch_id": batch["batch_id"]}
-        generated, calls, stop = seeding._generate(lock, conn, batch, plan, factory, args.max_calls, limits,
+        runtime_limit = min(args.max_calls, getattr(args, "remaining_calls", args.max_calls))
+        generated, calls, stop = seeding._generate(lock, conn, batch, plan, factory, runtime_limit, limits,
                                                    opener, result, tuple(existing))
         result.update(generated=generated, calls=calls, stop=stop, ready=False)
         queue.demand(url, session, run=result)
@@ -217,14 +218,15 @@ def budget_command(url, conn, base, args):
     results = []
     for child, op in sorted(parent["estimate"]["operations"].items(), key=lambda pair: pair[1]["priority"]):
         state = decision("status")
-        if state["remaining_calls"] < seeding.ATTEMPT_CALLS or state["remaining_usd"] <= 0 or state["unknowns"]:
+        if (state["remaining_calls"] < seeding.ATTEMPT_CALLS or state["remaining_usd"] <= 0
+                or state["unknowns"] or state["liability_usd"] > 0):
             break
         if store.get(child)["status"] != "approved":
             continue
         session = allocation(conn, base, op["subject"], op["objective"], op["level"])
         child_args = argparse.Namespace(command="run", objective=op["objective"], difficulty=op["level"],
                                         authorization=child, max_calls=op["scope"]["max_calls"],
-                                        parent=args.authorization)
+                                        parent=args.authorization, remaining_calls=state["remaining_calls"])
         results.append(operate(url, conn, session, child_args))
         if results[-1]["stop"]:
             break
