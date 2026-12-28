@@ -5,6 +5,14 @@ from decimal import Decimal
 from psycopg.types.json import Jsonb
 
 
+def allowance(value):
+    """External key limits can have sub-ledger precision. Never round available funds up."""
+    amount = Decimal(str(value))
+    if not amount.is_finite() or amount < 0:
+        raise ValueError("invalid provider allowance")
+    return amount
+
+
 def money(value):
     amount = Decimal(str(value))
     if not amount.is_finite() or amount <= 0 or amount != amount.quantize(Decimal("0.00000001")):
@@ -93,7 +101,7 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
         if (not settings.allow_paid or not settings.paid_policy or settings.paid_policy != est["policy"]
                 or not isinstance(requests, int) or requests < 1 or requests > settings.max_requests_per_day
                 or money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
-                                    money(est["available_usd"]))):
+                                    allowance(est["available_usd"]))):
             raise ValueError("invalid aggregate policy or limits")
         if action == "extend":
             if (not reason.strip() or money(usd) < money(est["usd"]) or requests < est["requests"]
