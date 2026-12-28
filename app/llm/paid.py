@@ -38,6 +38,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from typing import Any, Callable
 
+from app.llm import aggregate
 from app.llm import paid_policy as policy
 
 PENDING_LIMIT = 3                      # no unbounded pending authorization requests
@@ -416,8 +417,8 @@ class AuthorizationStore:
     def create(self, row: dict[str, Any]) -> dict[str, Any]:
         from psycopg.types.json import Jsonb
         with self._connect() as conn, conn.transaction():
-            self._expire(conn)
             conn.execute("LOCK TABLE llm.paid_authorization IN SHARE ROW EXCLUSIVE MODE")
+            self._expire(conn)
             pending = conn.execute("SELECT COUNT(*) AS n FROM llm.paid_authorization WHERE status = 'pending'"
                                    ).fetchone()["n"]
             if pending >= PENDING_LIMIT:
@@ -441,8 +442,15 @@ class AuthorizationStore:
                 "SELECT * FROM llm.paid_authorization ORDER BY created_at DESC LIMIT 50")]
 
     def decide(self, auth_id: str, approve: bool, ceiling: float | None, role: str) -> bool:
-        with self._connect() as conn:
+        with self._connect() as conn, conn.transaction():
+            conn.execute("LOCK TABLE llm.paid_authorization IN SHARE ROW EXCLUSIVE MODE")
             self._expire(conn)
+            if approve and conn.execute(
+                """SELECT 1 FROM llm.paid_authorization p JOIN llm.paid_authorization c
+                   ON c.subject=p.subject AND c.objective_code=p.objective_code
+                   WHERE p.authorization_id=%s AND p.estimate ? 'supplement' AND c.estimate ? 'parent'
+                     AND c.status IN ('approved','in_use')""", (auth_id,)).fetchone():
+                raise PaidRefused("already covered by an active aggregate")
             return conn.execute(
                 "UPDATE llm.paid_authorization SET status = %s, ceiling_usd = %s, approver_role = %s, "
                 "decided_at = now(), expires_at = now() + %s WHERE authorization_id = %s AND status = 'pending'",
@@ -450,11 +458,12 @@ class AuthorizationStore:
 
     def claim(self, auth_id: str) -> bool:
         with self._connect() as conn, conn.transaction():
-            self._expire(conn)
             conn.execute("LOCK TABLE llm.paid_authorization IN SHARE ROW EXCLUSIVE MODE")
+            self._expire(conn)
             return conn.execute(
                 "UPDATE llm.paid_authorization SET status = 'in_use' WHERE authorization_id = %s "
-                "AND status = 'approved' AND NOT EXISTS (SELECT 1 FROM llm.paid_authorization WHERE status = 'in_use')",
+                "AND status = 'approved' AND NOT (estimate ? 'operations') "
+                "AND NOT EXISTS (SELECT 1 FROM llm.paid_authorization WHERE status = 'in_use')",
                 (auth_id,)).rowcount == 1
 
     def reserve(self, auth_id: str, amount: float, daily_headroom: float) -> bool:
@@ -464,6 +473,8 @@ class AuthorizationStore:
     @staticmethod
     def reserve_on(conn, auth_id: str, amount: float, daily_headroom: float, model: str | None = None) -> bool:
         """Use the caller's transaction when admission also inserts a usage row."""
+        if not aggregate.admit(conn, auth_id, amount, model is not None):
+            return False
         return conn.execute(
             "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd + %(a)s WHERE authorization_id = %(id)s "
             "AND status = 'in_use' AND expires_at > clock_timestamp() AND model = COALESCE(%(model)s, model) "
@@ -541,6 +552,8 @@ def approve(store: Any, settings: Any, auth_id: str, ceiling: float, role: str) 
     if row is None or row["status"] != "pending":
         raise PaidRefused(f"{auth_id} is not pending ({row['status'] if row else 'unknown'})")
     est = row["estimate"]
+    if "operations" in est:
+        raise PaidRefused("use the aggregate administrator command")
     if "supplement" in est and role != "administrator":
         raise PaidRefused("supplement requires administrator approval")
     if est.get("status") != "ok":
@@ -688,6 +701,8 @@ def open_grant(store: Any, client: Any, usage_store: Any, auth_id: str, subject:
     row = store.get(auth_id)
     if row is None or row["status"] != "approved":
         raise PaidRefused(f"{auth_id} is not approved ({row['status'] if row else 'unknown'})")
+    if "operations" in row["estimate"]:
+        raise PaidRefused("aggregate parents cannot dispatch")
     if row["estimate"].get("supplement") != supplement:
         raise PaidRefused("supplement scope changed")
     if (row["subject"], row["objective_code"]) != (subject, objective):

@@ -1,5 +1,11 @@
 # Active Context: 2026-12-28 (RCA-011 open, T071/T073 Gate C pending)
 
+## Administrator replenishment budget
+
+[ADR-041](../adr/ADR-041-aggregate.md) extends T055 to a single
+expiring decision for named targets. No standing grant or student
+access. RCA-011 remains open pending operational recovery.
+
 ## Exact supervised recovery
 
 EL06 medium E1 through E5 precedes M02 medium E1 twice and E4 once.
