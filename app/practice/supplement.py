@@ -156,7 +156,7 @@ def proposal(url, conn, base, specs, client, usage, store, usd, requests, warnin
         if estimate["status"] != "ok":
             raise paid.PaidRefused("no priced qualified workflow")
         balance = paid.spend_limit(estimate["balance"])
-        if (balance is None or aggregate.money(balance) < aggregate.money(usd)
+        if (balance is None or aggregate.allowance(balance) < aggregate.money(usd)
                 or not aggregate.money(estimate["expected_usd"]) <= aggregate.money(cap) <= min(
                     aggregate.money(usd), aggregate.money(settings.paid_max_usd_per_operation))):
             raise paid.PaidRefused("insufficient verified credit or invalid operation limit")

@@ -22,7 +22,8 @@ def budget(fresh_db, monkeypatch):
     for purpose in paid.WORKFLOW:
         usage.add(row(purpose=purpose, tokens_in=1000, tokens_out=400, started_at=datetime.now(timezone.utc)))
     fake = Billing({A: [(200, completion(A, cost=.004), {})] * 4}, models=catalog())
-    client = make(fake, management_key="synthetic", paid_policy=config())
+    fake.key = (200, {"data": {"limit": 1, "limit_remaining": .100000001, "usage": .9}})
+    client = make(fake, paid_policy=config())
     monkeypatch.setattr(supplement, "QuestionBank", lambda url: None)
     monkeypatch.setattr(supplement, "allocation", lambda *a: {"code": a[3]})
     monkeypatch.setattr(supplement, "inspect_stock", lambda *a: ({"generate": [{"difficulty": "medium",
@@ -37,6 +38,15 @@ def budget(fresh_db, monkeypatch):
         return aggregate.decide(store, client.settings, pid, action, role, usd, calls, "fixture", paid.APPROVAL_TTL)
 
     return propose, decide, store, client, usage, fake
+
+
+def test_external_precision_never_expands_operator_ceiling(budget):
+    propose, _, _, _, _, fake = budget
+    fake.key = (200, {"data": {"limit": 1, "limit_remaining": .049999999, "usage": .95}})
+    with pytest.raises(paid.PaidRefused, match="insufficient"):
+        propose()
+    with pytest.raises(ValueError):
+        aggregate.money(".050000001")
 
 
 def test_one_decision_and_revocation(budget):
