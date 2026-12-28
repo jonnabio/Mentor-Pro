@@ -137,12 +137,14 @@ INDIVIDUALLY_APPROVED_SQL = f"""(b.review_status = 'pending' AND {LATEST_REVIEW_
 NOT_HELD_SQL = f"""(q.practice_set_id IS NULL OR q.practice_set_id NOT LIKE 'seed-%%' OR EXISTS (
                       SELECT 1 FROM generation.bank_batch_item bi JOIN generation.bank_batch b USING (batch_id)
                       WHERE bi.request_id = q.request_id AND bi.active
-                        AND (b.review_status = 'passed' OR {INDIVIDUALLY_APPROVED_SQL})))"""
+                        AND ((b.review_status = 'passed' AND q.practice_set_id NOT LIKE 'seed-supp-%%')
+                             OR {INDIVIDUALLY_APPROVED_SQL})))"""
 # T072 (ADR-038 D2), automatic eligibility: a seeder question needs only an active link to a batch whose review has
 # not failed; a tutor verdict is optional. Validation and the quarantine exclusion still apply (`candidates`).
-NOT_HELD_AUTO_SQL = """(q.practice_set_id IS NULL OR q.practice_set_id NOT LIKE 'seed-%%' OR EXISTS (
+NOT_HELD_AUTO_SQL = f"""(q.practice_set_id IS NULL OR q.practice_set_id NOT LIKE 'seed-%%' OR EXISTS (
                       SELECT 1 FROM generation.bank_batch_item bi JOIN generation.bank_batch b USING (batch_id)
-                      WHERE bi.request_id = q.request_id AND bi.active AND b.review_status <> 'failed'))"""
+                      WHERE bi.request_id = q.request_id AND bi.active AND b.review_status <> 'failed'
+                        AND (q.practice_set_id NOT LIKE 'seed-supp-%%' OR {INDIVIDUALLY_APPROVED_SQL})))"""
 # T072 (ADR-038 D4): an open student report holds the question in both modes.
 NOT_REPORTED_SQL = """NOT EXISTS (SELECT 1 FROM generation.question_report rp
                                   WHERE rp.request_id = q.request_id AND rp.status = 'open')"""

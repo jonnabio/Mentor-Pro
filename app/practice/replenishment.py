@@ -220,12 +220,14 @@ def assess(url: str, catalog: psycopg.Connection, baseline: str, subject: str, p
                      (f"inv-{uuid.uuid4().hex[:12]}", baseline, subject, Jsonb(asdict(policy)), Jsonb(rows)))
         pending = {(r["objective_code"], r["difficulty"]): r for r in conn.execute(
             "SELECT * FROM generation.replenishment_request WHERE baseline_version = %s AND subject = %s "
-            "AND status IN ('open', 'candidates_generated')", (baseline, subject))}
+            "AND status IN ('open', 'candidates_generated') FOR UPDATE", (baseline, subject))}
         for row in rows:
             key = (row["objective_code"], row["difficulty"])
             found = triggers(row, policy)
             request = pending.get(key)
             if request is not None:
+                if request["evidence"].get("allocations"):
+                    continue  # only an eligible full composition can retire an exact shortage
                 awaiting = request["status"] == "candidates_generated" and row["pending_review"] > 0
                 if not found:
                     reason = "satisfied"
@@ -336,7 +338,8 @@ def run(url: str, catalog: psycopg.Connection, baseline: str, subject: str, llm_
     if max_calls < 0:
         raise seeding.SeedError("max_calls must be zero or positive")
     assessed = assess(url, catalog, baseline, subject, policy)
-    open_rows = [r for r in requests(url, baseline, subject, pending_only=True) if r["status"] == "open"]
+    open_rows = [r for r in requests(url, baseline, subject, pending_only=True) if r["status"] == "open"
+                 and not r["evidence"].get("allocations")]
     by_objective: dict[str, list[dict[str, Any]]] = {}
     for r in sorted(open_rows, key=lambda r: (TRIGGERS.index(r["trigger"]), r["objective_code"], r["difficulty"])):
         by_objective.setdefault(r["objective_code"], []).append(r)
@@ -387,7 +390,8 @@ def run(url: str, catalog: psycopg.Connection, baseline: str, subject: str, llm_
                     # Nothing left to generate in the fixed plan for this objective: needs a PO decision (ADR-036).
                     conn.execute("UPDATE generation.replenishment_request SET status = 'closed', "
                                  "close_reason = 'no_planned_gap', calls = calls + %s, updated_at = now() "
-                                 "WHERE replenishment_id = %s", (result["calls"], r["replenishment_id"]))
+                                 "WHERE replenishment_id = %s AND NOT (evidence ? 'allocations')",
+                                 (result["calls"], r["replenishment_id"]))
                 else:
                     conn.execute("UPDATE generation.replenishment_request SET calls = calls + %s, last_stop = %s, "
                                  "updated_at = now() WHERE replenishment_id = %s",
@@ -418,3 +422,67 @@ def latest_snapshots(url: str, baseline: str) -> list[dict[str, Any]]:
                    ORDER BY subject, taken_at DESC""", (baseline,)).fetchall()
         except psycopg.errors.UndefinedTable:
             return []
+
+
+def failed_session(url, set_id):
+    with _connect(url) as conn:
+        rows = conn.execute(
+            """SELECT baseline_version, subject, allocation, config, slots_total FROM practice.session s
+               LEFT JOIN practice.session_classification k USING (session_id)
+               WHERE s.practice_set_id = %s AND s.status = 'failed'
+                 AND coalesce(k.classification, 'student') = 'student'""", (set_id,)).fetchall()
+    if len(rows) != 1:
+        raise ValueError("expected one failed student allocation")
+    return rows[0]
+
+
+def cells(session):
+    return [{"objective_code": row["workbook_code"], **{k: slot[k] for k in
+             ("evidence_id", "evidence_ordinal", "difficulty")}}
+            for row in session["allocation"] for slot in row["slots"]]
+
+
+def record_failed(url, set_id):
+    demand(url, failed_session(url, set_id))
+
+
+def demand(url, session, *, satisfied=False, run=None):
+    """One open row per objective/level. Identical allocations share one target, never sum clicks."""
+    ensure_schema(url)
+    target = cells(session)
+    with _connect(url) as conn, conn.transaction():
+        for code, level in sorted({(c["objective_code"], c["difficulty"]) for c in target}):
+            key = (session["baseline_version"], session["subject"], code, level)
+            if not satisfied:
+                conn.execute(
+                    """INSERT INTO generation.replenishment_request
+                       (replenishment_id, baseline_version, subject, objective_code, difficulty, trigger, evidence, policy)
+                       VALUES (%s,%s,%s,%s,%s,'coverage','{}',%s)
+                       ON CONFLICT (baseline_version,subject,objective_code,difficulty)
+                       WHERE status IN ('open','candidates_generated') DO UPDATE SET updated_at=now()""",
+                    (f"rp-{uuid.uuid4().hex[:12]}", *key, Jsonb(asdict(Policy()))))
+            row = conn.execute(
+                """SELECT * FROM generation.replenishment_request WHERE baseline_version=%s AND subject=%s
+                   AND objective_code=%s AND difficulty=%s AND status IN ('open','candidates_generated')
+                   FOR UPDATE""", key).fetchone()
+            if not row:
+                continue
+            evidence = row["evidence"]
+            allocations = evidence.setdefault("allocations", [])
+            status = row["status"]
+            if satisfied:
+                if target not in allocations:
+                    continue
+                allocations.remove(target)
+                if not allocations:
+                    status = "closed"
+            elif target not in allocations:
+                allocations.append(target)
+            stats = run if run and run["objective"] == code and run["difficulty"] == level else {}
+            if stats.get("generated"):
+                status = "candidates_generated"
+            conn.execute(
+                """UPDATE generation.replenishment_request SET evidence=%s, status=%s, close_reason=%s,
+                   candidates=candidates+%s, calls=calls+%s, updated_at=now() WHERE replenishment_id=%s""",
+                (Jsonb(evidence), status, "satisfied" if status == "closed" else None,
+                 stats.get("generated", 0), stats.get("calls", 0), row["replenishment_id"]))

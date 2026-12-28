@@ -468,7 +468,11 @@ class AuthorizationStore:
             "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd + %(a)s WHERE authorization_id = %(id)s "
             "AND status = 'in_use' AND expires_at > clock_timestamp() AND model = COALESCE(%(model)s, model) "
             "AND spent_usd + reserved_usd + %(a)s <= ceiling_usd AND reserved_usd + %(a)s <= %(day)s "
-            """AND (estimate #>> '{policy,batch,id}' IS NULL OR (
+            """AND (NOT (estimate ? 'supplement') OR
+                    (SELECT count(*) FROM llm.usage_record u
+                     WHERE u.authorization_id = paid_authorization.authorization_id)
+                    < (estimate #>> '{supplement,max_calls}')::integer)
+               AND (estimate #>> '{policy,batch,id}' IS NULL OR (
                 SELECT bool_and((b.estimate #>> '{policy,batch,usd}')::numeric =
                                 (paid_authorization.estimate #>> '{policy,batch,usd}')::numeric)
                    AND SUM(b.spent_usd + b.reserved_usd) + %(a)s <=
@@ -504,7 +508,7 @@ class AuthorizationStore:
 # ---------------------------------------------------------------- the three steps
 
 def request_estimate(store: Any, client: Any, usage_store: Any, subject: str, objective: str | None,
-                     questions: int, requests_per_question: int) -> dict[str, Any]:
+                     questions: int, requests_per_question: int, *, supplement=None) -> dict[str, Any]:
     """Step 1. A `pending` authorization when the estimate is usable, else the unavailable estimate alone."""
     settings = client.settings
     if not settings.allow_paid or not settings.paid_anchor:
@@ -520,6 +524,8 @@ def request_estimate(store: Any, client: Any, usage_store: Any, subject: str, ob
     if est["status"] != "ok":
         return {"authorization_id": None, "estimate": est,
                 "next": "estimate_unavailable: an operator must decide on an alternative before any paid call"}
+    if supplement is not None:
+        est["supplement"] = supplement
     row = store.create({"authorization_id": f"PA-{uuid.uuid4().hex[:12]}", "subject": subject,
                         "objective_code": objective, "questions": questions, "model": est["model"],
                         "estimate": est})
@@ -535,6 +541,8 @@ def approve(store: Any, settings: Any, auth_id: str, ceiling: float, role: str) 
     if row is None or row["status"] != "pending":
         raise PaidRefused(f"{auth_id} is not pending ({row['status'] if row else 'unknown'})")
     est = row["estimate"]
+    if "supplement" in est and role != "administrator":
+        raise PaidRefused("supplement requires administrator approval")
     if est.get("status") != "ok":
         raise PaidRefused("estimate_unavailable: nothing to approve")
     if not matches(settings, row):
@@ -674,12 +682,14 @@ class PaidGrant:
 
 
 def open_grant(store: Any, client: Any, usage_store: Any, auth_id: str, subject: str,
-               objective: str | None) -> PaidGrant:
+               objective: str | None, *, supplement=None) -> PaidGrant:
     """Claim an approval for this exact operation and re-check prices and balance before any paid call."""
     settings = client.settings
     row = store.get(auth_id)
     if row is None or row["status"] != "approved":
         raise PaidRefused(f"{auth_id} is not approved ({row['status'] if row else 'unknown'})")
+    if row["estimate"].get("supplement") != supplement:
+        raise PaidRefused("supplement scope changed")
     if (row["subject"], row["objective_code"]) != (subject, objective):
         raise PaidRefused(f"{auth_id} was approved for {row['subject']} {row['objective_code']}, not this run")
     if not matches(settings, row):
