@@ -3,7 +3,8 @@
 ## Administrator replenishment budget
 
 [ADR-041](../adr/ADR-041-aggregate.md) extends T055 to a single
-expiring decision for named targets. No standing grant or student
+expiring decision for named targets. Compare key allowance at provider
+precision and retain eight-place spending limits. No standing grant or student
 access. RCA-011 remains open pending operational recovery.
 
 ## Exact supervised recovery
