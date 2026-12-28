@@ -247,7 +247,11 @@ def test_no_web_route_reaches_paid_approval_or_cost_commands(synthetic_client):
                          re.M)
     importers = [p.relative_to(REPO).as_posix() for p in (REPO / "app").rglob("*.py")
                  if pattern.search(p.read_text(encoding="utf-8"))]
-    assert sorted(importers) == ["app/llm/costs.py", "app/practice/seed_bank.py"]
+    assert sorted(importers) == ["app/llm/costs.py", "app/practice/seed_bank.py", "app/practice/supplement.py"]
+    # The supplemental operator entry point must remain isolated, including from student jobs.
+    operator = re.compile(r"^\s*(?:from app\.practice\.supplement\b|from app\.practice import .*\bsupplement\b"
+                          r"|import app\.practice\.supplement\b)", re.M)
+    assert not [p for p in (REPO / "app").rglob("*.py") if operator.search(p.read_text(encoding="utf-8"))]
 
 
 @pytest.mark.parametrize("liability", [None, 0.0])

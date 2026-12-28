@@ -1,4 +1,11 @@
-# Active Context: 2026-12-27 (RCA-011 open, T071/T073 Gate C pending)
+# Active Context: 2026-12-28 (RCA-011 open, T071/T073 Gate C pending)
+
+## Exact supervised recovery
+
+EL06 medium E1 through E5 precedes M02 medium E1 twice and E4 once.
+EL04 deferred. See [supplemental inventory](../runbooks/supplement.md).
+Scheduler paused, automatic eligibility off. Await separate spending
+approval, individual review, exact composition and genuine student success.
 
 ## PR 91 independent review correction
 

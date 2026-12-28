@@ -79,13 +79,22 @@ class ReviewQueue:
                 out[code] = batch
         return out
 
+    def _individual_batches(self):
+        yield from self._batches().values()
+        with psycopg.connect(self.url(), row_factory=dict_row) as conn:
+            yield from conn.execute(
+                "SELECT batch_id, subject FROM generation.bank_batch WHERE baseline_version = %s "
+                "AND subject = ANY(%s) AND status = 'short' AND batch_id LIKE 'supp-%%' "
+                "AND review_status = 'pending'", (self.baseline, [code for code, _ in self.subjects]))
+
     def pending(self, subject: str | None = None, objective: str | None = None, difficulty: str | None = None,
                 batch: str | None = None) -> list[dict[str, Any]]:
         self.ensure_schema()
         url, rows = self.url(), []
         catalog = self.open_catalog(url)
         try:
-            for code, b in self._batches().items():
+            for b in self._individual_batches():
+                code = b["subject"]
                 if subject not in (None, code) or batch not in (None, b["batch_id"]):
                     continue
                 for q in seeding.item_review_export(url, catalog, b["batch_id"], objective)["questions"]:
@@ -110,7 +119,7 @@ class ReviewQueue:
     def decide(self, d: Decision) -> dict[str, Any]:
         """One verdict through the existing individual review; the batch is the current batch holding it."""
         self.ensure_schema()
-        batch_id = next((b["batch_id"] for b in self._batches().values()
+        batch_id = next((b["batch_id"] for b in self._individual_batches()
                          if any(r["request_id"] == d.request_id for r in seeding.links(self.url(), b["batch_id"]))),
                         None)
         if batch_id is None:
