@@ -25,29 +25,30 @@ settle in-flight requests and decline or expire unused grants. No new DDL.
    Require ready and a genuine successful practice for incident closure.
    Next M02 medium needs E1 twice and E4 once. Defer EL04.
 
-## Aggregate administrator budget design
+## Administrator budget
 
-This is a proposed extension. Current single-operation T055 remains
-mandatory. The shared batch USD cap alone grants no authority.
+Use the same isolated operator environment for all steps. Choose a unique
+batch ID, qualified paid policy and explicit ceilings. Keep daily settings
+consistent across writers. Run `python -m app.practice.supplement` with
+one of these commands. No paid chat is sent by a proposal.
 
-An administrator signs one expiring parent grant listing allowed
-baseline, subjects, objectives, evidence counts, levels, qualified
-endpoint identities and price caps. Set parent request and USD limits,
-operation sublimits, daily and recurring monthly limits and a warning
-threshold explicitly. No automatic renewal or credit purchase.
-A server-side dispatcher derives one-use T055 child scopes from remaining
-approved cells under a parent row lock. Enforce a unique active child per
-target. No new approval per objective or per call inside that scope.
+1. `propose --usd TOTAL --max-calls COUNT --warning USD` with one
+   `--target SUBJECT/CODE/LEVEL/REQUESTS/USD` per objective, in priority
+   order. Each targets a five-question allocation. Include mixed if
+   applicable. Review exact gaps, price snapshots, caps and parent ID.
+2. After explicit administrator approval only, use
+   `approve --authorization PB-ID --approver administrator --usd TOTAL --max-calls COUNT`.
+   This derives the frozen one-use children in one transaction.
+3. Use `dispatch --authorization PB-ID --approver administrator` during
+   supervision. Read alerts and stops after each run. Re-run dispatch for
+   unused children only. Investigate unresolved costs before continuing.
+4. Use the same ID and role with `balance` for current exposure and
+   notices. With separate administrator authorization use `extend` with
+   new absolute caps and `--reason TEXT` or `revoke` to stop new sends.
+   Limits cannot expand model, target or time scope. No credit purchase.
+5. Obtain individual tutor decisions. Use `reconcile --authorization PB-ID`
+   to check composition and retire satisfied allocations. Confirm genuine
+   student success separately.
 
-In the existing admission transaction lock the daily ledger then parent
-then child. Verify version, expiry and revocation. Reserve one attempt
-and worst-case charge before each send including fallback. Select the
-lowest estimated qualified independent workflow within caps. Commit
-before HTTP. Settle once by call ID. Retain unknown charges as liabilities.
-Show actual spend, outstanding holds, remaining USD (cap less both),
-attempts remaining and earliest expiry. Alert once per threshold crossing
-via a transactional outbox. Stop on exhaustion. Only an administrator
-may append a signed cap revision with reason and timestamp. Preserve
-historical exposure across revisions. Require a fresh grant for scope
-expansion. Test concurrent child creation, retry races, expiry,
-revocation, alert deduplication and crash reconciliation before rollout.
+Before rollback revoke live parents, drain writers and reconcile in-flight
+reservations. Do not dispatch older workers against live grants.

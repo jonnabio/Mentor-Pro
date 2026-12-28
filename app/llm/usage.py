@@ -241,9 +241,28 @@ class UsageStore:
 
     def set_cost(self, call_id: str, cost: float) -> None:
         """Reconciliation: fill a missing cost from OpenRouter's generation metadata (never overwrites)."""
-        with self._connect() as conn:
-            conn.execute("UPDATE llm.usage_record SET cost_usd = %s, cost_source = 'generation_endpoint' "
-                         "WHERE call_id = %s AND cost_usd IS NULL", (cost, call_id))
+        actual = Decimal(str(cost))
+        if not actual.is_finite() or actual < 0:
+            raise ValueError("invalid confirmed cost")
+        with self._connect() as conn, conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(4047, -11)")
+            charge = conn.execute(
+                """UPDATE llm.usage_record SET cost_usd=%s, cost_source='generation_endpoint'
+                   WHERE call_id=%s AND cost_usd IS NULL AND status <> 'budget_blocked'
+                     AND error_kind IS DISTINCT FROM %s RETURNING *""", (actual, call_id, PENDING)).fetchone()
+            if (not charge or charge["tier"] != "paid" or not charge.get("authorization_id")
+                    or charge.get("liability_usd") is None):
+                return
+            free_refusal = charge["error_kind"] in ("http_401", "http_402")
+            held = 0 if free_refusal else charge["liability_usd"]
+            unknown = int(not free_refusal)
+            updated = conn.execute(
+                """UPDATE llm.paid_authorization SET spent_usd=spent_usd-%s+%s,
+                          unknown_cost_calls=unknown_cost_calls-%s
+                   WHERE authorization_id=%s AND spent_usd >= %s AND unknown_cost_calls >= %s""",
+                (held, charge["cost_usd"], unknown, charge["authorization_id"], held, unknown))
+            if updated.rowcount != 1:
+                raise RuntimeError("missing paid liability during reconciliation")
 
 
 class MemoryUsageStore:

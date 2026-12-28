@@ -325,6 +325,7 @@ guards:
       - app/llm/cooldown.py
       - app/llm/paid.py
       - app/llm/paid_policy.py
+      - app/llm/aggregate.py
       - app/llm/budget.py
       - app/llm/usage.py
       - app/llm/client.py
@@ -355,9 +356,11 @@ guards:
       - "Ambiguous sends stay counted until UTC reset and retries and fallbacks reserve separately"
       - "No identical question retry after truncation with zero visible output"
       - "Complete eligible bank practices still require no provider requests"
+      - "Parent approval binds frozen child scopes, shared request and USD reservations, expiry and revocation"
       - "Repeated evidence consumes distinct items, supplemental calls require scoped administrator approval"
       - "Only individually approved unreported supplements count toward full practice recovery"
     tests:
+      - tests/app/test_aggregate_budget.py
       - tests/app/test_supplement.py
       - tests/app/test_generation_reliability.py
       - tests/app/test_question_generation_fallback.py
