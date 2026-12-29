@@ -1,5 +1,17 @@
 # Active Context: 2026-12-29 (RCA-011 open, T071/T073 Gate C pending)
 
+## Accelerated supervised coverage
+
+RCA-011 remains open. First 22 attempts had 18 rejections, seven in math.
+Prompt 1.4.2 gives numeric and source examples and removes a competing
+selection instruction for M02 E4. ADR-012 and ADR-042 apply together. Use
+one existing campaign child at a time, with parallel slots sharing its gate.
+Start at two, increase within QUESTION_GENERATION_CONCURRENCY and halve on
+provider pressure. Defer persistent gaps before depth. Preserve the T055
+ledger across deployment. Tutor review, report holds and authentic student
+confirmation remain mandatory. Never treat pending supply as accepted
+inventory.
+
 ## Supervised coverage campaign
 
 ADR-042 introduces live administrator limits and one scoped T055 grant for 250 new

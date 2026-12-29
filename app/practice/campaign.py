@@ -74,6 +74,7 @@ def next_plan(bank, conn, base, subjects, counts, goal):
         if r.get("recent") and r["runs"] >= r["validated"] + 2:
             deferred.add(r["objective_code"])
     choices = []
+    cooling_gap = False
     with seeding._connect(bank.url) as ledger:
         active = {r["request_id"] for r in ledger.execute(
             """SELECT request_id FROM generation.bank_batch_item JOIN generation.bank_batch USING(batch_id)
@@ -83,8 +84,6 @@ def next_plan(bank, conn, base, subjects, counts, goal):
             if left <= 0:
                 continue
             for code, obj in objs.items():
-                if code in deferred:
-                    continue
                 ev = {e["id"]: e["ordinal"] for e in obj["evidences"]}
                 args = conn, base, subject, code, ev, ("easy", "medium", "hard")
                 rows = bank.candidates(*args, db=ledger)
@@ -98,8 +97,11 @@ def next_plan(bank, conn, base, subjects, counts, goal):
                             and r["difficulty"] == cell["difficulty"]]
                 gaps = min((supplement.match(supplement.queue.cells(allocate([obj], 5, level)), pool)[0]
                             for level in levels), key=len)
+                if code in deferred:
+                    cooling_gap |= bool(gaps)
+                    continue
                 if gaps:
-                    rank = (0, runs[code], not priority, len(gaps), totals[subject], code)
+                    rank = (0, not priority, runs[code], len(gaps), totals[subject], code)
                 else:
                     # Depth follows projected coverage, rotating through real evidences and levels.
                     supply = Counter((r["evidence_id"], r["difficulty"]) for r in rows)
@@ -109,9 +111,11 @@ def next_plan(bank, conn, base, subjects, counts, goal):
                              "difficulty": lv} for e, lv in pairs[:5]]
                     rank = (1, totals[subject], len(rows), runs[code], code)
                 choices.append((rank, subject, gaps[:left], tuple(r["item"] for r in reversed(rows))))
+    if cooling_gap and all(c[0][0] for c in choices):
+        return "cooling", [], ()
     if not choices:
         if any(totals[s] < goal for s in subjects):
-            raise paid.PaidRefused("remaining objectives cooling down")
+            return "cooling", [], ()
         return None
     _, subject, gaps, existing = min(choices, key=lambda v: v[0])
     return subject, [dict(c, cell=i) for i, c in enumerate(gaps, 1)], existing
@@ -174,9 +178,16 @@ def report(store, pid):
                 "objectives": len([r for r in counts if r["validated"]]), "alerts": row["estimate"]["alerts"]}
 
 
+def adapt(window, maximum, delay, pressured):
+    if pressured:
+        return max(1, window // 2), min(900, max(30, delay * 2))
+    return min(maximum, window + 1), 0
+
+
 def run(url, conn, store, pid, settings, base, subjects):
     bank = QuestionBank(url)
-    delay = 0
+    base_limits = seeding.SetLimits.from_env()
+    window, delay = min(2, base_limits.concurrency), 0
     with store._connect() as guard:
         if not guard.execute("SELECT pg_try_advisory_lock(4047,-12) AS ok").fetchone()["ok"]:
             raise paid.PaidRefused("another campaign worker is active")
@@ -192,6 +203,9 @@ def run(url, conn, store, pid, settings, base, subjects):
                                  WHERE authorization_id=%s AND status='approved'""", (pid,))
                 break
             subject, plan, existing = choice
+            if not plan:
+                time.sleep(60)
+                continue
             with seeding.SeedLock(url, base, subject) as lock:
                 batch = supplement.create_batch(lock, row | {"subject": subject, "baseline_version": base}, plan)
                 aid, frozen = issue(store, pid, subject, batch, settings)
@@ -202,20 +216,23 @@ def run(url, conn, store, pid, settings, base, subjects):
 
                 try:
                     n, calls, stop = seeding._generate(lock, conn, batch, plan, _llm_factory(url),
-                                                        frozen["max_calls"], seeding.SetLimits.from_env(),
-                                                        opener, {}, existing)
+                                                        frozen["max_calls"], base_limits,
+                                                        opener, {}, existing, campaign_window=window)
                 finally:
                     guard.execute("""UPDATE llm.paid_authorization SET status='stopped',finished_at=now(),
                                      stop_reason='unclaimed' WHERE authorization_id=%s AND status='approved'""", (aid,))
-            print(json.dumps({"objective": plan[0]["objective_code"], "generated": n,
+            print(json.dumps({"objective": plan[0]["objective_code"], "generated": n, "window": window,
                               "calls": calls, "stop": stop, "batch": batch["batch_id"]}), flush=True)
-            if stop in ("provider_rate_limited", "provider_unavailable", "provider_discovery_error"):
-                delay = min(900, max(30, delay * 2))
-                time.sleep(delay)
-            elif stop and stop != "run_call_limit":
+            pressure = stop in ("provider_rate_limited", "provider_unavailable", "provider_discovery_error")
+            if stop and not pressure and stop != "run_call_limit":
                 break
-            else:
-                delay = 0
+            # A successful fallback may mask a 429 on the preferred endpoint.
+            pressure = pressure or bool(guard.execute(
+                """SELECT 1 FROM llm.usage_record WHERE authorization_id=%s
+                   AND status IN ('rate_limited','timeout') LIMIT 1""", (aid,)).fetchone())
+            window, delay = adapt(window, base_limits.concurrency, delay, pressure)
+            if delay:
+                time.sleep(delay)
     return report(store, pid)
 
 
