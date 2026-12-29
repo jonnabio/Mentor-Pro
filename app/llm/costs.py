@@ -18,7 +18,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from app.llm.usage import paid_exposure
+from app.llm.usage import NO_CHARGE_ERROR_KINDS, paid_exposure
 
 
 def _when(row: dict[str, Any]) -> datetime:
@@ -94,10 +94,18 @@ def reconcile(store: Any, client: Any, days: int = 7, limit: int = 50) -> dict[s
     reported for the operator to check against the OpenRouter Activity page.
     """
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    rows = [r for r in store.rows_since(since) if r.get("generation_id") and r["status"] != "budget_blocked"
-            and r.get("cost_source") != "generation_endpoint"][:limit]
+    rows = [r for r in store.rows_since(since)
+            if r["status"] != "budget_blocked" and r.get("cost_source") != "generation_endpoint"
+            and ((r.get("error_kind") in NO_CHARGE_ERROR_KINDS and r.get("cost_usd") is None)
+                 or (r["status"] == "ok" and r.get("generation_id")))][:limit]
     filled, matched, mismatched, unavailable = 0, 0, [], 0
     for r in rows:
+        if r.get("error_kind") in NO_CHARGE_ERROR_KINDS:
+            before = r["cost_usd"]
+            store.set_cost(r["call_id"], 0.0)
+            if before != 0.0:
+                filled += 1
+            continue
         data = client.generation_stats(r["generation_id"])
         cost = (data or {}).get("total_cost")
         if not isinstance(cost, (int, float)):

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -202,6 +203,18 @@ def test_402_after_a_retry_records_every_sent_attempt():
     assert big == ["provider_failure", "insufficient_credits"]   # the retry before the 402 is not lost
 
 
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 429])
+def test_explicit_http_refusal_records_zero_cost(status):
+    fake = Billing({**failing_free(), PAID: [(status, {"error": {"code": status}}, {})]})
+    client, usage = make(fake), history()
+    grant, _ = grant_for(client, usage, ceiling=0.5)
+    route(client, usage, MSG, "generation", paid=grant, max_tokens=4000, practice_set_id="seed-test")
+    record = next(r for r in usage.records if r["tier"] == "paid")
+    assert record["cost_usd"] == 0.0
+    assert record["liability_usd"] == 0.0
+    assert usage.today()["paid_unknown"] == 0
+
+
 def test_paid_402_holds_no_liability():
     fake = Billing({**failing_free(), PAID: [(402, {"error": {"code": 402}}, {})]})
     client, usage = make(fake), history()
@@ -267,6 +280,29 @@ def test_missing_paid_cost_blocks_admission_even_without_a_positive_hold(liabili
     assert usage.today()["paid_unknown"] == 1
     result = route(client, usage, MSG, "generation", paid=grant, practice_set_id="seed-test")
     assert result.status == "budget_blocked" and not fake.chat_models()
+
+
+@pytest.mark.parametrize("error_kind", ["http_400", "http_401", "http_402", "http_403", "http_404", "http_429"])
+def test_explicit_http_refusal_reconciles_to_zero(fresh_db, error_kind):
+    migrations.apply(fresh_db)
+    usage = UsageStore(fresh_db)
+    usage.add(row(call_id="no-charge", tier="paid", status="error", error_kind=error_kind,
+                  cost_usd=None, cost_source="missing", liability_usd=0.00064825,
+                  authorization_id="PA-no-charge",
+                  started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+    store = paid.AuthorizationStore(fresh_db)
+    store.create({"authorization_id": "PA-no-charge", "subject": "matematicas", "objective_code": "M09",
+                  "questions": 1, "model": PAID, "estimate": {"status": "ok"}})
+    with psycopg.connect(fresh_db) as conn:
+        conn.execute(
+            "UPDATE llm.paid_authorization SET spent_usd=0.00064825, reserved_usd=0, "
+            "unknown_cost_calls=1 WHERE authorization_id='PA-no-charge'")
+    assert costs.reconcile(usage, None, limit=50)["filled_missing"] == 1
+    record = usage.rows_since(datetime.now(timezone.utc) - timedelta(days=1))[0]
+    assert record["cost_usd"] == 0
+    assert usage.today()["paid_unknown"] == 0
+    state = store.get("PA-no-charge")
+    assert state["spent_usd"] == 0 and state["unknown_cost_calls"] == 0
 
 
 def test_postgres_unknown_paid_cost_survives_migration(fresh_db):
