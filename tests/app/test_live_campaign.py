@@ -58,9 +58,17 @@ def test_one_parent_frozen_scope_caps_and_pause(fresh_db, policy):
     usage, store = UsageStore(fresh_db), paid.AuthorizationStore(fresh_db)
     for purpose in paid.WORKFLOW:
         usage.add(row(purpose=purpose, tokens_in=1000, tokens_out=400, started_at=datetime.now(timezone.utc)))
-    fake = Billing({A: [(200, completion(A, cost=.004), {})]}, models=catalog())
+    from threading import Barrier
+    rendezvous = Barrier(2, timeout=10)
+    fake = Billing({A: [(200, completion(A, cost=.004), {}) for _ in range(2)]}, models=catalog())
+
+    def simultaneous(request):
+        if request.method == "POST":
+            rendezvous.wait()
+        return fake(request)
+
     fake.key = (200, {"data": {"limit": 1, "limit_remaining": .999999999, "usage": 0}})
-    client = make(fake, paid_policy=config(), max_usd_per_day=.00001)
+    client = make(simultaneous, paid_policy=config(), max_usd_per_day=.00001)
     subjects = {"matematicas": {"M09": {"evidences": [{"id": "E1", "ordinal": 1}]}}}
     parent = campaign.propose(store, client, usage, "test", subjects, 1, ".05", 8, ".01")["id"]
     QuestionBank(fresh_db)
@@ -81,11 +89,14 @@ def test_one_parent_frozen_scope_caps_and_pause(fresh_db, policy):
         with pytest.raises(paid.PaidRefused):
             campaign.issue(store, parent, "matematicas", batch, client.settings)
     grant = paid.open_grant(store, client, usage, aid, "matematicas", "M09", supplement=scope)
-    assert ask(client, usage, grant).status == "ok"
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(lambda _: ask(client, usage, grant).status, range(2))) == ["ok", "ok"]
+    assert not grant.active_calls
+    assert not campaign.report(store, parent)["liability_usd"]
     limits.view(fresh_db, key, 1, cfg.model_copy(update={"replenishment_usd": .003}))
     assert ask(client, usage, grant).status == "budget_blocked"
-    assert fake.chat_models() == [A]
-    assert float(campaign.report(store, parent)["actual_usd"]) == .004
+    assert fake.chat_models() == [A, A]
+    assert float(campaign.report(store, parent)["actual_usd"]) == .008
 
 
 def test_medium_decimal_order_prompt(catalog_conn):

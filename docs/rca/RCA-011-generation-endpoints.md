@@ -111,3 +111,11 @@ after successful provider responses. Single-slot seeding serialized independent 
 Use bounded parallel slots within the same authorized plan, preserve deterministic
 checks, avoid ambiguous examples, and verify linked slot identity and adaptive
 backoff in tests/app/test_live_campaign.py. No student recovery claim follows from this.
+
+Independent review of #104 found the serial daily unknown-cost check blocked a
+second worker during normal provider latency. Match only this live child's active
+call IDs to pending rows under the same admission lock. Require the matched
+amount to equal total parent liability. Never subtract it from monetary exposure.
+Release ownership even on errors. Orphaned calls and unknown costs continue to
+block. Partition attempt allowances per slot to preserve solve and review capacity.
+The live campaign regression synchronizes two mocked HTTP requests against PostgreSQL.

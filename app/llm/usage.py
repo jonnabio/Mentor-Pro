@@ -171,7 +171,21 @@ class UsageStore:
             stamp = conn.execute("SELECT clock_timestamp() AS stamp").fetchone()["stamp"]
             policy = limits.current(conn)
             settings = limits.effective(settings, policy)
-            reason = refusal(self._today(conn, stamp), record, settings, grant, live=bool(policy))
+            day = self._today(conn, stamp)
+            active_amount = 0
+            if record["tier"] == "paid" and self.migrated and getattr(grant, "active_calls", None):
+                # Only a live dispatch on this exact child can account for a pending row.
+                # Exposure includes the full reservation even while its cost is pending.
+                held = conn.execute(
+                    """SELECT coalesce(sum(liability_usd),0) amount,
+                              count(*) FILTER (WHERE started_at >= date_trunc('day', %s::timestamptz
+                                  AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') today
+                       FROM llm.usage_record WHERE authorization_id=%s AND call_id=ANY(%s)
+                       AND tier='paid' AND error_kind=%s AND cost_usd IS NULL AND liability_usd>0""",
+                    (stamp, grant.authorization_id, list(grant.active_calls), PENDING)).fetchone()
+                day["paid_unknown"] -= held["today"]
+                active_amount = held["amount"]
+            reason = refusal(day, record, settings, grant, live=bool(policy))
             if reason:
                 return reason
             if record["tier"] == "paid":
@@ -180,7 +194,7 @@ class UsageStore:
                 # Daily exposure already includes in-flight attempts. The authorization row
                 # checks its own ceiling without subtracting those same holds twice.
                 if not grant.store.reserve_on(conn, grant.authorization_id, record["liability_usd"],
-                                              settings.max_usd_per_day, grant.model):
+                                              settings.max_usd_per_day, grant.model, active_amount):
                     return "authorization_ceiling"
             record["started_at"] = stamp.astimezone(timezone.utc).isoformat()
             self._insert(conn, record)
@@ -192,6 +206,7 @@ class UsageStore:
         assignments = ", ".join(f"{c} = %s" for c in columns)
         with self._connect() as conn, conn.transaction():
             if record["tier"] == "paid":
+                conn.execute(limits.LOCK)
                 charge = conn.execute(
                     "SELECT liability_usd FROM llm.usage_record WHERE call_id = %s AND error_kind = %s "
                     "AND authorization_id = %s FOR UPDATE", (record["call_id"], PENDING, grant.authorization_id)

@@ -472,7 +472,8 @@ class AuthorizationStore:
             return self.reserve_on(conn, auth_id, amount, daily_headroom)
 
     @staticmethod
-    def reserve_on(conn, auth_id: str, amount: float, daily_headroom: float, model: str | None = None) -> bool:
+    def reserve_on(conn, auth_id: str, amount: float, daily_headroom: float, model: str | None = None,
+                   active_amount=0) -> bool:
         """Use the caller's transaction when admission also inserts a usage row."""
         live = limits.current(conn)
         if live and not conn.execute(
@@ -480,7 +481,7 @@ class AuthorizationStore:
                    AND spent_usd + reserved_usd + %s <= %s""",
                 (auth_id, Decimal(str(amount)), Decimal(str(live["policy"]["replenishment_usd"])))).fetchone():
             return False
-        if not aggregate.admit(conn, auth_id, amount, model is not None):
+        if not aggregate.admit(conn, auth_id, amount, model is not None, active_amount):
             return False
         return conn.execute(
             "UPDATE llm.paid_authorization SET reserved_usd = reserved_usd + %(a)s WHERE authorization_id = %(id)s "
@@ -616,6 +617,13 @@ class PaidGrant:
     config: dict | None = None
     scope: tuple | None = None
 
+    campaign: bool = False
+    active_calls: set[str] = field(default_factory=set, init=False, repr=False)
+
+    def release_calls(self, rows):
+        with self._lock:
+            self.active_calls.difference_update(row["call_id"] for row in rows)
+
     def permits(self, row, settings):
         if not self.routes:
             return not settings.paid_policy and row["model_requested"] == settings.paid_model == self.model
@@ -666,6 +674,8 @@ class PaidGrant:
                 if gate.refusal in ("authorization_ceiling", "paid fallback blocked by the daily USD budget"):
                     self.stopped = "authorization_ceiling"
                 return False
+            if self.campaign:
+                self.active_calls.add(row["call_id"])
             self.calls += 1
             return True
 
@@ -745,7 +755,8 @@ def open_grant(store: Any, client: Any, usage_store: Any, auth_id: str, subject:
     return PaidGrant(store, auth_id, row["model"], pricing,
                      {p: per_call[p]["input_tokens_max"] for p in WORKFLOW}, settings.max_usd_per_day,
                      lambda: usage_store.today()["paid_exposure_usd"], routes=row["estimate"].get("routes"),
-                     config=row["estimate"].get("policy"), scope=(subject, objective))
+                     config=row["estimate"].get("policy"), scope=(subject, objective),
+                     campaign=bool(row["estimate"].get("campaign")))
 
 
 # ---------------------------------------------------------------- CLI
