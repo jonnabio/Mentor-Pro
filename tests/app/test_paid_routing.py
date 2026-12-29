@@ -81,8 +81,8 @@ def test_free_only_without_grant_and_no_paid_student_practice():
 def test_paid_http_failure_with_unknown_cost_stops_next_paid_endpoint():
     fake, client, usage, grant, _ = setup({A: [(404, {}, {})], B: [(502, {}, {})]})
     cooldown = ModelCooldown()
-    assert ask(client, usage, grant, cooldown=cooldown).status == "budget_blocked"
-    assert fake.chat_models() == [A]
+    assert ask(client, usage, grant, cooldown=cooldown).status == "exhausted"
+    assert fake.chat_models() == [A, B]
 
 
 def test_missing_unqualified_and_separately_priced_endpoints_fail_closed():

@@ -29,7 +29,7 @@ from app.llm.budget import BudgetGate
 from app.llm.cooldown import COOLDOWN, DEFAULT_COOLDOWN_S, ModelCooldown
 from app.llm.client import Attempt, AuthenticationError, OpenRouterClient, PaymentRequiredError, TransientError
 from app.llm.settings import DEFAULT_BASE_URL, GENERATION_MAX_TOKENS_MAX, LlmSettings
-from app.llm.usage import PENDING, UsageContext, to_record
+from app.llm.usage import NO_CHARGE_ERROR_KINDS, PENDING, UsageContext, to_record
 
 AUTO_FREE_LIMIT = 3  # discovered free models tried when none are configured
 
@@ -310,8 +310,12 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                 pending = reservations[attempt.attempt - 1]
                 record.update(call_id=pending["call_id"], started_at=pending["started_at"])
                 if tier == "paid":
-                    record["liability_usd"] = (0.0 if attempt.http_status in (401, 402)
-                                               else pending["liability_usd"])
+                    if attempt.error_kind in NO_CHARGE_ERROR_KINDS:
+                        record["cost_usd"] = 0.0
+                        record["cost_source"] = "provider_reported"
+                        record["liability_usd"] = 0.0
+                    else:
+                        record["liability_usd"] = pending["liability_usd"]
                 store.complete(record, paid if tier == "paid" else None)
             result.records.append(record)
             if purpose in ("generation", "independent_solve", "review", "repair"):

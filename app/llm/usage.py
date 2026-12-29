@@ -55,6 +55,8 @@ def paid_exposure(record: dict[str, Any]) -> float:
     liability held when it was sent (T055). Reconciling a cost replaces the liability, never adds to it."""
     if record.get("tier") != "paid" or record.get("status") == "budget_blocked":
         return 0.0
+    if record.get("error_kind") in NO_CHARGE_ERROR_KINDS:
+        return 0.0
     if record.get("cost_usd") is not None:
         return float(record["cost_usd"])
     return float(record.get("liability_usd") or 0.0)
@@ -109,6 +111,9 @@ def blocked_record(model: str, ctx: UsageContext, tier: str, is_fallback: bool, 
 
 
 PENDING = "reservation_pending"
+NO_CHARGE_ERROR_KINDS = frozenset({
+    "http_400", "http_401", "http_402", "http_403", "http_404", "http_429",
+})
 
 
 def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings, grant: Any = None,
@@ -128,7 +133,7 @@ def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings
 
 def _actual(record: dict[str, Any]) -> float | None:
     # T055: authentication and payment refusals are sent but not charged.
-    if record["error_kind"] in ("http_401", "http_402"):
+    if record["error_kind"] in NO_CHARGE_ERROR_KINDS:
         return 0.0
     return record["cost_usd"]
 
@@ -233,9 +238,14 @@ class UsageStore:
             """SELECT COUNT(*) FILTER (WHERE status <> 'budget_blocked') AS requests,
                       COALESCE(SUM(cost_usd) FILTER (WHERE tier = 'paid'), 0) AS paid_usd,
                       COALESCE(SUM(COALESCE(cost_usd, {liability}, 0))
-                               FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked'), 0) AS paid_exposure,
+                               FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked'
+                                       AND COALESCE(error_kind, '') NOT IN (
+                                           'http_400','http_401','http_402','http_403','http_404','http_429'
+                                       )), 0) AS paid_exposure,
                       COUNT(*) FILTER (WHERE tier = 'paid' AND status <> 'budget_blocked' AND cost_usd IS NULL
-                                       AND COALESCE(error_kind, '') NOT IN ('http_401', 'http_402')) AS paid_unknown
+                                       AND COALESCE(error_kind, '') NOT IN (
+                                           'http_400','http_401','http_402','http_403','http_404','http_429'
+                                       )) AS paid_unknown
                FROM llm.usage_record WHERE started_at >= date_trunc('day', %s::timestamptz AT TIME ZONE 'UTC')
                      AT TIME ZONE 'UTC'""".format(
                          liability="liability_usd" if migrated else "NULL"), (stamp,)
@@ -271,14 +281,20 @@ class UsageStore:
             conn.execute("SELECT pg_advisory_xact_lock(4047, -11)")
             charge = conn.execute(
                 """UPDATE llm.usage_record SET cost_usd=%s, cost_source='generation_endpoint'
-                   WHERE call_id=%s AND cost_usd IS NULL AND status <> 'budget_blocked'
-                     AND error_kind IS DISTINCT FROM %s RETURNING *""", (actual, call_id, PENDING)).fetchone()
+                   WHERE call_id=%s AND status <> 'budget_blocked'
+                     AND error_kind IS DISTINCT FROM %s
+                     AND (cost_usd IS NULL OR
+                          (COALESCE(error_kind, '') IN (
+                              'http_400','http_401','http_402','http_403','http_404','http_429'
+                          ) AND cost_source IS DISTINCT FROM 'generation_endpoint'))
+                   RETURNING *""",
+                (actual, call_id, PENDING)).fetchone()
             if (not charge or charge["tier"] != "paid" or not charge.get("authorization_id")
                     or charge.get("liability_usd") is None):
                 return
-            free_refusal = charge["error_kind"] in ("http_401", "http_402")
-            held = 0 if free_refusal else charge["liability_usd"]
-            unknown = int(not free_refusal)
+            no_charge = charge["error_kind"] in NO_CHARGE_ERROR_KINDS
+            held = charge["liability_usd"]
+            unknown = 1
             updated = conn.execute(
                 """UPDATE llm.paid_authorization SET spent_usd=spent_usd-%s+%s,
                           unknown_cost_calls=unknown_cost_calls-%s
@@ -329,7 +345,9 @@ class MemoryUsageStore:
             "paid_usd": sum(r["cost_usd"] or 0 for r in paid),
             "paid_exposure_usd": sum(paid_exposure(r) for r in paid),
             "paid_unknown": sum(1 for r in paid if r["status"] != "budget_blocked" and r["cost_usd"] is None
-                                and r.get("error_kind") not in ("http_401", "http_402")),
+                                and r.get("error_kind") not in {
+                                    "http_400", "http_401", "http_402", "http_403", "http_404", "http_429",
+                                }),
         }
 
     def token_profile(self, days: int) -> dict[str, dict[str, float]]:
