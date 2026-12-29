@@ -12,7 +12,7 @@ import json
 from app.generation.grounding import GroundingBundle
 
 GENERATION_PROMPT_ID = "item-generation"
-GENERATION_PROMPT_VERSION = "1.4.0"  # 1.4.0 (T065): per-subject difficulty criteria, grounded support_terms
+GENERATION_PROMPT_VERSION = "1.4.1"  # 1.4.0 (T065): per-subject difficulty criteria, grounded support_terms
 # 1.3.0: show announced data, units in options (L01-L03)
 SOLVE_PROMPT_VERSION = "1.0.0"
 RUBRIC_PROMPT_VERSION = "1.2.0"  # include distractor rationales and curriculum context
@@ -146,6 +146,14 @@ def generation_messages(bundle: GroundingBundle, difficulty: str, avoid_stems: l
         "La explicación no debe agregar datos que no estén en el contenido curricular.",
         SUBJECT_RULES[bundle.subject],
     ]
+    if (bundle.subject == "matematicas" and objective["workbook_code"] == "M02"
+            and evidence["ordinal"] == 4 and difficulty == "medium"):
+        rules.append(
+            "M02 E4. Muestre en el enunciado cinco decimales distintos y desordenados, sin unidades. "
+            "Exija ordenarlos de menor a mayor y preguntar por la diferencia entre el cuarto y el segundo "
+            "valor de la secuencia ya ordenada. Cada opción es UN solo resultado numérico distinto, "
+            "nunca una lista ni una permutación. Explique el orden completo y la resta. En math.expression "
+            "escriba la resta exacta de esos dos valores, sin el resultado. No use select.")
     if bundle.subject in ("ciencias", "estudios_sociales"):
         rules.append(GROUNDING_RULE)
     if avoid_stems:

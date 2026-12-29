@@ -85,7 +85,10 @@ class ReviewQueue:
             yield from conn.execute(
                 "SELECT batch_id, subject FROM generation.bank_batch WHERE baseline_version = %s "
                 "AND subject = ANY(%s) AND status = 'short' AND batch_id LIKE 'supp-%%' "
-                "AND review_status = 'pending'", (self.baseline, [code for code, _ in self.subjects]))
+                "AND review_status = 'pending' AND EXISTS (SELECT 1 FROM generation.bank_batch_item i "
+                "WHERE i.batch_id=bank_batch.batch_id AND i.active AND NOT EXISTS (SELECT 1 FROM "
+                "generation.bank_item_review r WHERE r.request_id=i.request_id))",
+                (self.baseline, [code for code, _ in self.subjects]))
 
     def pending(self, subject: str | None = None, objective: str | None = None, difficulty: str | None = None,
                 batch: str | None = None) -> list[dict[str, Any]]:

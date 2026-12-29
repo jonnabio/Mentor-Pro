@@ -101,6 +101,8 @@ def create_tutor_app(database_url: str | None = None, token: str | None = None,
         return JSONResponse(status_code=503, content={
             "error": "schema_migration_required", "message_es": "El servicio está en mantenimiento."})
 
+    from app import administration
+    app.include_router(administration.router(lambda: database_url or db.database_url(), ApiError, token, hosts))
     app.include_router(build_tutor_router(service, ApiError, token, hosts))
     # T060: read-only practice results and Question Bank analytics (GET only, same tutor check).
     app.include_router(build_practice_results_router(

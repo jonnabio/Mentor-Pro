@@ -326,6 +326,9 @@ guards:
       - app/llm/paid.py
       - app/llm/paid_policy.py
       - app/llm/aggregate.py
+      - app/llm/limits.py
+      - app/administration.py
+      - app/practice/campaign.py
       - app/llm/budget.py
       - app/llm/usage.py
       - app/llm/client.py
@@ -361,6 +364,7 @@ guards:
       - "Only individually approved unreported supplements count toward full practice recovery"
     tests:
       - tests/app/test_aggregate_budget.py
+      - tests/app/test_live_campaign.py
       - tests/app/test_supplement.py
       - tests/app/test_generation_reliability.py
       - tests/app/test_question_generation_fallback.py

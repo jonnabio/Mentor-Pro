@@ -1,4 +1,11 @@
-# Active Context: 2026-12-28 (RCA-011 open, T071/T073 Gate C pending)
+# Active Context: 2026-12-29 (RCA-011 open, T071/T073 Gate C pending)
+
+## Supervised coverage campaign
+
+ADR-042 introduces live administrator limits and one scoped T055 grant for 250 new
+validations per subject. M02 E4 requires independent operand selection verification.
+Keep scheduler paused and automatic eligibility off. RCA-011 awaits genuine student
+completion after tutor decisions. RCA-012 answer mappings remain protected.
 
 ## Administrator replenishment budget
 
