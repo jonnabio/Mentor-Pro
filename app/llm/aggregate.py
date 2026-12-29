@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from psycopg.types.json import Jsonb
 
+from app.llm import limits
+
 
 def allowance(value):
     """External key limits can have sub-ledger precision. Never round available funds up."""
@@ -49,7 +51,7 @@ def ledger(conn, parent):
 def admit(conn, child_id, amount, tracked):
     """Inside the usage reservation transaction, after the daily lock and before the child update."""
     child = conn.execute(
-        """SELECT estimate->>'parent' AS parent FROM llm.paid_authorization WHERE authorization_id=%s""",
+        """SELECT estimate->>'parent' AS parent, estimate->>'campaign' AS campaign FROM llm.paid_authorization WHERE authorization_id=%s""",
         (child_id,)).fetchone()
     if not child or not child["parent"]:
         return True
@@ -58,15 +60,23 @@ def admit(conn, child_id, amount, tracked):
     parent = locked(conn, child["parent"])
     est = parent["estimate"]
     if (not parent["live"] or parent["status"] != "approved" or parent["approver_role"] != "administrator"
-            or child_id not in est["operations"]):
+            or (child_id not in est["operations"] and not (
+                est.get("campaign") and child["campaign"] == child["parent"]))):
         return False
     state = ledger(conn, parent)
     remaining = state["remaining_usd"] - money(amount)
+    config = limits.current(conn)
+    threshold = money(est["warn_usd"])
+    if config:
+        live = config["policy"]
+        cap = min(parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+        remaining = cap - state["actual_usd"] - state["liability_usd"] - money(amount)
+        threshold = cap * live["warning_percent"] / 100
     calls = state["remaining_calls"] - 1
     if state["unknowns"] or state["liability_usd"] > 0 or calls < 0 or remaining < 0:
         return False
     version = len(est["revisions"])
-    if (remaining <= money(est["warn_usd"]) or calls == 0) and not any(
+    if (remaining <= threshold or calls == 0) and not any(
             a["version"] == version for a in est["alerts"]):
         est["alerts"].append({"version": version, "event": "low_budget", "after_reservation_usd": str(remaining),
                               "remaining_calls": calls})
@@ -98,11 +108,19 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
                             finished_at=now() WHERE (authorization_id=%s OR estimate->>'parent'=%s)
                             AND status IN ('approved','in_use')""", (parent_id, parent_id))
             return {"id": parent_id, "status": "revoked"}
+        config = limits.current(conn)
+        if config:
+            settings = limits.effective(settings, config)
+            ttl = limits.duration(conn, ttl)
+            if money(usd) > Decimal(str(config["policy"]["replenishment_usd"])):
+                raise ValueError("above administrator replenishment limit")
         if (not settings.allow_paid or not settings.paid_policy or settings.paid_policy != est["policy"]
                 or not isinstance(requests, int) or requests < 1 or requests > settings.max_requests_per_day
                 or money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
                                     allowance(est["available_usd"]))):
             raise ValueError("invalid aggregate policy or limits")
+        if est.get("campaign") and action == "extend":
+            raise ValueError("a campaign has a fixed signed ceiling")
         if action == "extend":
             if (not reason.strip() or money(usd) < money(est["usd"]) or requests < est["requests"]
                     or (money(usd) == money(est["usd"]) and requests == est["requests"])):
@@ -110,11 +128,20 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
         elif action == "approve":
             if requests != est["requests"] or money(usd) != money(est["usd"]):
                 raise ValueError("confirm exact estimated caps")
+            if est.get("campaign"):
+                for subject, codes in est["campaign"]["subjects"].items():
+                    if conn.execute(
+                        """SELECT 1 FROM llm.paid_authorization WHERE status IN ('approved','in_use')
+                           AND ((subject=%s AND objective_code=ANY(%s) AND estimate ? 'supplement')
+                                OR (estimate->'campaign'->'subjects') ? %s)""",
+                        (subject, list(codes), subject)).fetchone():
+                        raise ValueError("active authorization overlaps campaign")
             for child_id, op in est["operations"].items():
                 if conn.execute(
                     """SELECT 1 FROM llm.paid_authorization WHERE status IN ('approved','in_use')
-                       AND subject=%s AND objective_code=%s AND estimate ? 'supplement'""",
-                    (op["subject"], op["objective"])).fetchone():
+                       AND ((subject=%s AND objective_code=%s AND estimate ? 'supplement')
+                           OR (estimate->'campaign'->'subjects'->%s) ? %s)""",
+                    (op["subject"], op["objective"], op["subject"], op["objective"])).fetchone():
                     raise ValueError("active authorization for this objective")
                 if money(op["usd"]) > money(settings.paid_max_usd_per_operation):
                     raise ValueError("operation cap exceeds configuration")

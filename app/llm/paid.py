@@ -38,7 +38,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_CEILING
 from typing import Any, Callable
 
-from app.llm import aggregate
+from app.llm import aggregate, limits
 from app.llm import paid_policy as policy
 
 PENDING_LIMIT = 3                      # no unbounded pending authorization requests
@@ -447,14 +447,15 @@ class AuthorizationStore:
             self._expire(conn)
             if approve and conn.execute(
                 """SELECT 1 FROM llm.paid_authorization p JOIN llm.paid_authorization c
-                   ON c.subject=p.subject AND c.objective_code=p.objective_code
-                   WHERE p.authorization_id=%s AND p.estimate ? 'supplement' AND c.estimate ? 'parent'
+                   ON (c.subject=p.subject AND c.objective_code=p.objective_code AND c.estimate ? 'parent')
+                      OR ((c.estimate->'campaign'->'subjects'->p.subject) ? p.objective_code)
+                   WHERE p.authorization_id=%s AND p.estimate ? 'supplement'
                      AND c.status IN ('approved','in_use')""", (auth_id,)).fetchone():
                 raise PaidRefused("already covered by an active aggregate")
             return conn.execute(
                 "UPDATE llm.paid_authorization SET status = %s, ceiling_usd = %s, approver_role = %s, "
                 "decided_at = now(), expires_at = now() + %s WHERE authorization_id = %s AND status = 'pending'",
-                ("approved" if approve else "declined", ceiling, role, APPROVAL_TTL, auth_id)).rowcount == 1
+                ("approved" if approve else "declined", ceiling, role, limits.duration(conn, APPROVAL_TTL), auth_id)).rowcount == 1
 
     def claim(self, auth_id: str) -> bool:
         with self._connect() as conn, conn.transaction():
@@ -473,6 +474,12 @@ class AuthorizationStore:
     @staticmethod
     def reserve_on(conn, auth_id: str, amount: float, daily_headroom: float, model: str | None = None) -> bool:
         """Use the caller's transaction when admission also inserts a usage row."""
+        live = limits.current(conn)
+        if live and not conn.execute(
+                """SELECT 1 FROM llm.paid_authorization WHERE authorization_id=%s
+                   AND spent_usd + reserved_usd + %s <= %s""",
+                (auth_id, Decimal(str(amount)), Decimal(str(live["policy"]["replenishment_usd"])))).fetchone():
+            return False
         if not aggregate.admit(conn, auth_id, amount, model is not None):
             return False
         return conn.execute(
@@ -546,6 +553,7 @@ def request_estimate(store: Any, client: Any, usage_store: Any, subject: str, ob
 
 def approve(store: Any, settings: Any, auth_id: str, ceiling: float, role: str) -> dict[str, Any]:
     """Step 2 (affirmative, operation-specific). Raises PaidRefused with the reason; nothing changes then."""
+    settings = limits.for_store(store, settings)
     if role not in APPROVERS:
         raise PaidRefused(f"approver must be one of {APPROVERS} (never the student)")
     row = store.get(auth_id)
@@ -697,7 +705,7 @@ class PaidGrant:
 def open_grant(store: Any, client: Any, usage_store: Any, auth_id: str, subject: str,
                objective: str | None, *, supplement=None) -> PaidGrant:
     """Claim an approval for this exact operation and re-check prices and balance before any paid call."""
-    settings = client.settings
+    settings = limits.for_store(store, client.settings)
     row = store.get(auth_id)
     if row is None or row["status"] != "approved":
         raise PaidRefused(f"{auth_id} is not approved ({row['status'] if row else 'unknown'})")

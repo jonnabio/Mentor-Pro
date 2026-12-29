@@ -16,6 +16,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from app.llm import limits
 from app.llm.client import Attempt
 from app.llm.settings import LlmSettings
 
@@ -110,7 +111,8 @@ def blocked_record(model: str, ctx: UsageContext, tier: str, is_fallback: bool, 
 PENDING = "reservation_pending"
 
 
-def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings, grant: Any = None) -> str | None:
+def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings, grant: Any = None,
+            live=False) -> str | None:
     if usage["requests"] >= settings.max_requests_per_day:
         return "daily request budget reached"
     if record["tier"] == "paid":
@@ -118,7 +120,7 @@ def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings
                 or not grant.permits(record, settings) or not record.get("liability_usd")):
             return "paid authorization unavailable"
         exposure = Decimal(str(usage["paid_exposure_usd"]))
-        limit = Decimal(str(min(settings.max_usd_per_day, grant.max_usd_per_day)))
+        limit = Decimal(str(settings.max_usd_per_day if live else min(settings.max_usd_per_day, grant.max_usd_per_day)))
         if usage["paid_unknown"] or exposure + Decimal(str(record["liability_usd"])) > limit:
             return "paid fallback blocked by the daily USD budget"
     return None
@@ -167,7 +169,9 @@ class UsageStore:
             conn.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
             conn.execute("SELECT pg_advisory_xact_lock(4047, -11)")
             stamp = conn.execute("SELECT clock_timestamp() AS stamp").fetchone()["stamp"]
-            reason = refusal(self._today(conn, stamp), record, settings, grant)
+            policy = limits.current(conn)
+            settings = limits.effective(settings, policy)
+            reason = refusal(self._today(conn, stamp), record, settings, grant, live=bool(policy))
             if reason:
                 return reason
             if record["tier"] == "paid":
@@ -206,6 +210,10 @@ class UsageStore:
             return self._today(conn, conn.execute("SELECT clock_timestamp() AS stamp").fetchone()["stamp"])
 
     def _today(self, conn, stamp):
+        return self.snapshot(conn, stamp, self.migrated)
+
+    @staticmethod
+    def snapshot(conn, stamp, migrated):
         row = conn.execute(
             """SELECT COUNT(*) FILTER (WHERE status <> 'budget_blocked') AS requests,
                       COALESCE(SUM(cost_usd) FILTER (WHERE tier = 'paid'), 0) AS paid_usd,
@@ -215,7 +223,7 @@ class UsageStore:
                                        AND COALESCE(error_kind, '') NOT IN ('http_401', 'http_402')) AS paid_unknown
                FROM llm.usage_record WHERE started_at >= date_trunc('day', %s::timestamptz AT TIME ZONE 'UTC')
                      AT TIME ZONE 'UTC'""".format(
-                         liability="liability_usd" if self.migrated else "NULL"), (stamp,)
+                         liability="liability_usd" if migrated else "NULL"), (stamp,)
         ).fetchone()
         return {"requests": row["requests"], "paid_usd": float(row["paid_usd"]),
                 "paid_exposure_usd": float(row["paid_exposure"]), "paid_unknown": row["paid_unknown"]}
