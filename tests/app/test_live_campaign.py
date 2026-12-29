@@ -1,0 +1,124 @@
+"""Live limits and T055 campaign regression checks. Disposable DB, mock provider."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import datetime, timezone
+from secrets import token_urlsafe
+
+import pytest
+
+from app.generation.prompts import generation_messages
+from app.llm import aggregate, limits, migrations, paid
+from app.llm.usage import UsageStore
+from app.practice import campaign, seeding, supplement
+from app.practice.bank import QuestionBank
+from app.tutor_main import create_tutor_app
+from test_generation import bundle, catalog_conn  # noqa: F401
+from test_paid_migration_and_exposure import fresh_db, row  # noqa: F401
+from test_paid_routing import A, Billing, ask, catalog, completion, config, make
+from test_tutor_service import GATEWAY, GOOD, TOKEN, call
+
+
+@pytest.fixture
+def policy(fresh_db):
+    migrations.apply(fresh_db)
+    key = token_urlsafe(32)
+    cfg = limits.Policy(daily_requests=10000, daily_usd=5, replenishment_usd=5, duration_hours=72,
+                        warning_percent=20)
+    limits.bootstrap(fresh_db, key, cfg)
+    return key, cfg
+
+
+def test_admin_isolated_atomic_live_limits(fresh_db, policy):
+    key, cfg = policy
+    app = create_tutor_app(fresh_db, TOKEN, GATEWAY)
+    path = "/api/admin/limits"
+    good = dict(GOOD, **{"X-Admin-Key": key})
+    for headers in (GOOD, {"X-Admin-Key": key}, dict(GOOD, **{"X-Admin-Key": TOKEN})):
+        assert call(app, GATEWAY, path, headers).status_code == 403
+    assert call(app, "192.168.1.11", path, good).status_code == 403
+    malformed = dict(cfg.model_dump(), daily_usd=.050000001)
+    assert call(app, GATEWAY, path, good, "PUT", {"revision": 1, "policy": malformed}).status_code == 422
+    first = call(app, GATEWAY, path, good)
+    assert first.status_code == 200 and key not in first.text and "admin_digest" not in first.text
+    change = {"revision": first.json()["revision"], "policy": dict(cfg.model_dump(), daily_requests=1)}
+    usage = UsageStore(fresh_db)
+    settings = make(Billing()).settings
+    assert call(app, GATEWAY, path, good, "PUT", change).status_code == 200
+    assert call(app, GATEWAY, path, good, "PUT", change).status_code == 409
+    with ThreadPoolExecutor(3) as pool:
+        assert list(pool.map(lambda _: usage.reserve(row(), settings), range(3))).count(None) == 1
+    assert call(app, GATEWAY, path, good).json()["remaining_requests"] == 0
+    change.update(revision=2, policy=cfg.model_dump())
+    assert call(app, GATEWAY, path, good, "PUT", change).status_code == 200
+    assert usage.reserve(row(), replace(settings, max_requests_per_day=0)) is None
+
+
+def test_one_parent_frozen_scope_caps_and_pause(fresh_db, policy):
+    key, cfg = policy
+    usage, store = UsageStore(fresh_db), paid.AuthorizationStore(fresh_db)
+    for purpose in paid.WORKFLOW:
+        usage.add(row(purpose=purpose, tokens_in=1000, tokens_out=400, started_at=datetime.now(timezone.utc)))
+    fake = Billing({A: [(200, completion(A, cost=.004), {})]}, models=catalog())
+    fake.key = (200, {"data": {"limit": 1, "limit_remaining": .999999999, "usage": 0}})
+    client = make(fake, paid_policy=config(), max_usd_per_day=.00001)
+    subjects = {"matematicas": {"M09": {"evidences": [{"id": "E1", "ordinal": 1}]}}}
+    parent = campaign.propose(store, client, usage, "test", subjects, 1, ".05", 8, ".01")["id"]
+    QuestionBank(fresh_db)
+    with pytest.raises(ValueError):
+        aggregate.decide(store, client.settings, parent, "approve", "parent", ".05", 8, "", paid.APPROVAL_TTL)
+    aggregate.decide(store, client.settings, parent, "approve", "administrator", ".05", 8, "", paid.APPROVAL_TTL)
+    other = campaign.propose(store, client, usage, "test", subjects, 1, ".05", 8, ".01")["id"]
+    with pytest.raises(ValueError, match="overlaps"):
+        aggregate.decide(store, client.settings, other, "approve", "administrator", ".05", 8, "", paid.APPROVAL_TTL)
+    grant_row = store.get(parent)
+    assert (grant_row["expires_at"] - grant_row["decided_at"]).total_seconds() == 72 * 3600
+    cell = dict(evidence_id="E1", evidence_ordinal=1, objective_code="M09", difficulty="medium", cell=1)
+    with seeding.SeedLock(fresh_db, "test", "matematicas") as lock:
+        batch = supplement.create_batch(lock, {"baseline_version": "test", "subject": "matematicas"}, [cell])
+        with pytest.raises(paid.PaidRefused):
+            campaign.issue(store, parent, "matematicas", dict(batch, plan=[cell, cell]), client.settings)
+        aid, scope = campaign.issue(store, parent, "matematicas", batch, client.settings)
+        with pytest.raises(paid.PaidRefused):
+            campaign.issue(store, parent, "matematicas", batch, client.settings)
+    grant = paid.open_grant(store, client, usage, aid, "matematicas", "M09", supplement=scope)
+    assert ask(client, usage, grant).status == "ok"
+    limits.view(fresh_db, key, 1, cfg.model_copy(update={"replenishment_usd": .003}))
+    assert ask(client, usage, grant).status == "budget_blocked"
+    assert fake.chat_models() == [A]
+    assert float(campaign.report(store, parent)["actual_usd"]) == .004
+
+
+def test_medium_decimal_order_prompt(catalog_conn):
+    b = bundle(catalog_conn)
+    changed = replace(b, objective=dict(b.objective, workbook_code="M02"),
+                      evidence=dict(b.evidence, ordinal=4))
+    assert "nunca una lista" in generation_messages(changed, "medium")[1]["content"]
+    assert "nunca una lista" not in generation_messages(b, "medium")[1]["content"]
+
+
+def test_coverage_before_depth(fresh_db, policy):
+    bank = QuestionBank(fresh_db)
+    def obj(code):
+        return {"workbook_code": code, "evidences": [{"id": code+"-E1", "ordinal": 1}]}
+    subjects = {"matematicas": {"M02": obj("M02")}, "espanol": {"EL01": obj("EL01")}}
+    s, plan, _ = campaign.next_plan(bank, None, "test", subjects, [], 2)
+    assert s == "matematicas" and len(plan) == 2 and all(c["difficulty"] == "medium" for c in plan)
+    counts = [{"subject": s, "objective_code": "M02", "runs": 1, "validated": 2}]
+    assert campaign.next_plan(bank, None, "test", subjects, counts, 2)[0] == "espanol"
+
+
+def test_ordered_operands_need_blind_agreement(catalog_conn, monkeypatch):
+    from app.generation import pipeline
+    from app.llm.usage import MemoryUsageStore
+    from test_generation import FakeLlm, MATH_ITEM, client_for
+
+    b = bundle(catalog_conn)
+    b = replace(b, objective=dict(b.objective, workbook_code="M02"), evidence=dict(b.evidence, ordinal=4))
+    bad = dict(MATH_ITEM, stem="Ordene 1,4; 1,1; 1,3; 1,2; 1,5. Reste el segundo del cuarto en orden ascendente.",
+               options=[dict(label=k, text=v) for k, v in zip("ABCD", ["0,2", "0,4", "0,1", "0,3"])],
+               explanation="1,5 menos 1,1 es 0,4.", subject_checks={"math": {"expression": "1,5 - 1,1"}})
+    monkeypatch.setattr(pipeline, "randomize_options", lambda x: x)
+    fake = FakeLlm([bad, bad], solve="A")
+    result = pipeline.generate_one(client_for(fake), MemoryUsageStore(), b, "medium")
+    assert "solve" in [p for p, _ in fake.calls]
+    assert result.status != "accepted"

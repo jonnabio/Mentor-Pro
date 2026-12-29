@@ -292,6 +292,8 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
             chosen = [*existing, *(r["item"] for r in active.values())]
             # Prompt-side avoidance stays per objective (stems go into the prompt); D01 below covers the batch.
             same_objective = [r["item"] for c, r in active.items() if objective_of[c] == cell["objective_code"]]
+            if existing and batch["batch_id"].startswith("supp-"):
+                same_objective.extend(existing)
             allocation = [{"workbook_code": cell["objective_code"], "questions": 1, "slots": [
                 {"slot": cell["cell"], "evidence_id": cell["evidence_id"],
                  "evidence_ordinal": cell["evidence_ordinal"], "difficulty": cell["difficulty"]}]}]

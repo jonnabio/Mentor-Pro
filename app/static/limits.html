@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mentor Pro · Administración de API</title>
+<style>
+body{font:17px/1.55 system-ui;background:#f2f6fa;color:#143350;margin:0}
+main{max-width:760px;margin:3em auto;padding:1em}section,form{background:white;padding:1.4em;border:1px solid #cedce9;border-radius:14px;margin:1em 0}
+input,button{font:inherit;padding:.5em;border:1px solid #849aae;border-radius:7px;max-width:95%}
+button{background:#075c5a;color:white;cursor:pointer}label{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap;margin-bottom:1em}
+input[type=number]{width:9em}a{color:#065f62}h1,h2{line-height:1.2}strong{color:#964212}
+</style>
+<main><a href="/tutor">← Revisión del tutor</a><h1>Administración de API</h1>
+<form id="access"><label>Clave de administración <input type="password" id="key" required autocomplete="off"></label>
+<button>Consultar o actualizar consumo</button></form>
+<p id="notice" role="status"></p><section id="usage" hidden></section>
+<form id="settings" hidden><h2>Límites de consumo</h2>
+<p>Los cambios se aplican a la próxima solicitud. El plazo solo se aplica a autorizaciones nuevas.
+Aumentar un límite no autoriza gastos.</p>
+<label>Solicitudes por día UTC<input name="daily_requests" type="number" min="0" required></label>
+<label>USD por día UTC<input name="daily_usd" type="number" min="0" step="0.00000001" required></label>
+<label>USD por lote de reposición<input name="replenishment_usd" type="number" min="0" step="0.00000001" required></label>
+<label>Vigencia en horas<input name="duration_hours" type="number" min="1" required></label>
+<label>Avisar al quedar este porcentaje<input name="warning_percent" type="number" min="0" max="100" required></label>
+<button>Guardar límites</button></form></main><script src="/static/limits.js"></script></html>

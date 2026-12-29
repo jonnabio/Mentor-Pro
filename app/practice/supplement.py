@@ -7,7 +7,7 @@ import uuid
 
 from psycopg.types.json import Jsonb
 
-from app.llm import aggregate, paid
+from app.llm import aggregate, limits as live_limits, paid
 from app.practice import replenishment as queue
 from app.practice import seeding
 from app.practice.bank import QuestionBank
@@ -130,7 +130,7 @@ def allocation(conn, base, subject, code, level):
 
 def proposal(url, conn, base, specs, client, usage, store, usd, requests, warning):
     """Freeze individual deficits and current routes before requesting one spending decision."""
-    settings = client.settings
+    settings = live_limits.for_store(store, client.settings)
     if (not settings.allow_paid or not settings.paid_policy or not 1 <= requests <= settings.max_requests_per_day
             or not aggregate.money(warning) <= aggregate.money(usd) <= min(
                 aggregate.money(settings.paid_policy["batch"]["usd"]), aggregate.money(settings.max_usd_per_day))):

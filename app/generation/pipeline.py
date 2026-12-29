@@ -175,6 +175,9 @@ def generate_one(client: OpenRouterClient, store: Store, bundle: GroundingBundle
         item = assemble_item(bundle, fields, difficulty, gen.final.model_requested, gen.final.model_used,
                              gen.final.provider, request_id)
         det = deterministic_check(item, bundle.records(), facts, bank)
+        if bundle.subject == "matematicas" and bundle.objective_code == "M02" and bundle.evidence["ordinal"] == 4:
+            # Exact arithmetic cannot prove which operands occupy the requested sorted positions.
+            det = {**det, "math_proven": False, "requires_independent_solve": True}
 
         independent = gen.identities | {gen.final.model_requested, gen.final.model_used}
         solve: dict[str, Any] = {"performed": False}
