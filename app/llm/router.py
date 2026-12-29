@@ -318,35 +318,39 @@ def route(client: OpenRouterClient, store: Store, messages: list[dict[str, str]]
                 _diagnose(attempt, record, call_max_tokens, escalated and tokens != max_tokens)
 
         try:
-            extra = reasoning_body(client, model, purpose, question_generation) or {}
-            if tier == "paid":
-                extra["provider"] = paid_policy.provider_limits(price or paid.pricing,
-                                                                 entry["provider"] if entry else None)
-            attempts = client.chat(model, messages, max_tokens=tokens, before_attempt=reserve, extra_body=extra)
-        except (AuthenticationError, PaymentRequiredError) as exc:
-            for attempt in exc.attempts:
-                record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
-            if isinstance(exc, AuthenticationError):
-                return RouteResult(status="auth_error", candidates=result.candidates, records=result.records,
-                                   message=str(exc))
-            if tier == "paid":
-                # Stop paid execution and tell the operator; credits are never purchased automatically.
-                paid.stop(exc.attempt.failure_category if exc.attempt else "payment_required")
-                return RouteResult(status="payment_required", candidates=result.candidates, records=result.records,
-                                   message=f"{exc}; paid generation stopped, nothing purchased")
-            continue
+            try:
+                extra = reasoning_body(client, model, purpose, question_generation) or {}
+                if tier == "paid":
+                    extra["provider"] = paid_policy.provider_limits(price or paid.pricing,
+                                                                     entry["provider"] if entry else None)
+                attempts = client.chat(model, messages, max_tokens=tokens, before_attempt=reserve, extra_body=extra)
+            except (AuthenticationError, PaymentRequiredError) as exc:
+                for attempt in exc.attempts:
+                    record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
+                if isinstance(exc, AuthenticationError):
+                    return RouteResult(status="auth_error", candidates=result.candidates, records=result.records,
+                                       message=str(exc))
+                if tier == "paid":
+                    # Stop paid execution and tell the operator; credits are never purchased automatically.
+                    paid.stop(exc.attempt.failure_category if exc.attempt else "payment_required")
+                    return RouteResult(status="payment_required", candidates=result.candidates, records=result.records,
+                                       message=f"{exc}; paid generation stopped, nothing purchased")
+                continue
 
-        for attempt in attempts:
-            if verify and attempt.status == "ok":
-                if (attempt.model_used not in allowed or
-                        paid_policy.identity(attempt.model_used) in exclude):
-                    attempt.error_kind = "model_mismatch"
-                elif providers is not None and attempt.provider not in providers:
-                    attempt.error_kind = "provider_mismatch"
-                if attempt.error_kind:
-                    attempt.status, attempt.failure_category = "invalid_output", "invalid_output"
-                    attempt.content = ""
-            record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
+            for attempt in attempts:
+                if verify and attempt.status == "ok":
+                    if (attempt.model_used not in allowed or
+                            paid_policy.identity(attempt.model_used) in exclude):
+                        attempt.error_kind = "model_mismatch"
+                    elif providers is not None and attempt.provider not in providers:
+                        attempt.error_kind = "provider_mismatch"
+                    if attempt.error_kind:
+                        attempt.status, attempt.failure_category = "invalid_output", "invalid_output"
+                        attempt.content = ""
+                record_attempt(attempt, to_record(attempt, ctx, tier, is_fallback))
+        finally:
+            if tier == "paid" and getattr(paid, "campaign", False):
+                paid.release_calls(reservations)
         final = attempts[-1]
         if final.status == "budget_blocked":
             return RouteResult(status="budget_blocked", candidates=result.candidates, records=result.records,

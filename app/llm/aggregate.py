@@ -48,7 +48,7 @@ def ledger(conn, parent):
             "unknowns": usage["unknowns"], "remaining_usd": Decimal(str(est["usd"])) - usage["exposure"]}
 
 
-def admit(conn, child_id, amount, tracked):
+def admit(conn, child_id, amount, tracked, active_amount=0):
     """Inside the usage reservation transaction, after the daily lock and before the child update."""
     child = conn.execute(
         """SELECT estimate->>'parent' AS parent, estimate->>'campaign' AS campaign FROM llm.paid_authorization WHERE authorization_id=%s""",
@@ -73,7 +73,7 @@ def admit(conn, child_id, amount, tracked):
         remaining = cap - state["actual_usd"] - state["liability_usd"] - money(amount)
         threshold = cap * live["warning_percent"] / 100
     calls = state["remaining_calls"] - 1
-    if state["unknowns"] or state["liability_usd"] > 0 or calls < 0 or remaining < 0:
+    if state["unknowns"] or state["liability_usd"] != active_amount or calls < 0 or remaining < 0:
         return False
     version = len(est["revisions"])
     if (remaining <= threshold or calls == 0) and not any(

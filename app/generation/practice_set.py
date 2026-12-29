@@ -159,6 +159,15 @@ def generate_set(conn: psycopg.Connection, client: OpenRouterClient, usage_store
 
     gate = BudgetGate(usage_store, client.settings, max_calls=limits.max_calls_per_set)
     gate.attempt_calls = limits.attempt_calls
+    # Allocate disjoint worst-case call allowances before starting campaign workers.
+    # Unused calls stay with the grant. A retry cannot consume another slot's review.
+    gates = {}
+    if getattr(paid, "campaign", False) and len(slots) > 1:
+        each, extra = divmod(limits.max_calls_per_set, len(slots))
+        for index, slot in enumerate(slots):
+            local = BudgetGate(usage_store, client.settings, max_calls=each + int(index < extra))
+            local.attempt_calls = limits.attempt_calls
+            gates[slot.slot] = local
     lock = threading.Lock()
     committed: list[dict[str, Any]] = list(seed_items or [])
     outcomes: dict[int, list[GenerationOutcome]] = {s.slot: [] for s in slots}
@@ -173,6 +182,7 @@ def generate_set(conn: psycopg.Connection, client: OpenRouterClient, usage_store
                 on_slot_done(slot)
 
     def generate_slot(slot: SlotResult) -> None:
+        slot_gate = gates.get(slot.slot, gate)
         for _ in range(limits.max_requests_per_slot):
             with lock:
                 if stop[0]:
@@ -180,7 +190,7 @@ def generate_set(conn: psycopg.Connection, client: OpenRouterClient, usage_store
                 bank = list(committed)
             bank += generation_store.recent_stems(slot.evidence_id)
             outcome = generate_one(client, usage_store, bundles[slot.slot], slot.difficulty, bank=bank,
-                                   practice_set_id=set_id, gate=gate, paid=paid)
+                                   practice_set_id=set_id, gate=slot_gate, paid=paid)
             if outcome.status == "accepted":
                 with lock:
                     duplicate = duplicate_reason(outcome.item, committed)
@@ -197,7 +207,7 @@ def generate_set(conn: psycopg.Connection, client: OpenRouterClient, usage_store
                 return
             if outcome.status == "unavailable" and any("budget_blocked" in r for r in outcome.reasons):
                 with lock:
-                    stop[0] = stop[0] or ("set_call_limit" if gate.set_limit_hit else "daily_budget")
+                    stop[0] = stop[0] or ("set_call_limit" if slot_gate.set_limit_hit else "daily_budget")
                 return
             if outcome.status == "unavailable" and outcome.route_status in ROUTE_STOPS:
                 with lock:

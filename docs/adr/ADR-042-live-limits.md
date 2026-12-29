@@ -19,3 +19,12 @@ free-only routing, individual tutor review and student holds. Stop on uncertain 
 After interruption reconcile open children before resuming. For rollback stop the worker,
 settle or retain liabilities and revoke live grants before reverting all writers together.
 Leave the additive limit_revision ledger intact. Older writers use environment limits.
+
+## Concurrent slots within a child
+
+Maintain one operator and one active child. Split its call allowance between concurrent
+slots before dispatch. Use the shared database gate on every request and settlement.
+While the child owns a pending HTTP call, its recorded maximum remains reserved but
+is distinguishable from an orphan by its in-memory call ID. Require exact aggregate
+liability reconciliation. Discard ownership on all exits, including transport failure.
+No database lock spans provider I/O. Restart cannot recreate ownership by reading rows.

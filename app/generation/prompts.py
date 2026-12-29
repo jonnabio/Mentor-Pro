@@ -12,7 +12,7 @@ import json
 from app.generation.grounding import GroundingBundle
 
 GENERATION_PROMPT_ID = "item-generation"
-GENERATION_PROMPT_VERSION = "1.4.1"  # 1.4.0 (T065): per-subject difficulty criteria, grounded support_terms
+GENERATION_PROMPT_VERSION = "1.4.2"  # 1.4.0 (T065): per-subject difficulty criteria, grounded support_terms
 # 1.3.0: show announced data, units in options (L01-L03)
 SOLVE_PROMPT_VERSION = "1.0.0"
 RUBRIC_PROMPT_VERSION = "1.2.0"  # include distractor rationales and curriculum context
@@ -146,14 +146,36 @@ def generation_messages(bundle: GroundingBundle, difficulty: str, avoid_stems: l
         "La explicación no debe agregar datos que no estén en el contenido curricular.",
         SUBJECT_RULES[bundle.subject],
     ]
+    examples = SUBJECT_CHECK_EXAMPLES[bundle.subject]
+    rules.append(
+        "Redacte opciones breves (idealmente menos de 15 palabras), sin repetir la introducción. "
+        "Traslade el contexto común al enunciado. No dé pistas por longitud. "
+        "Escriba tres justificaciones específicas, una por letra incorrecta, sin incluir la correcta.")
+    if bundle.subject == "matematicas":
+        rules.append(
+            'Formato obligatorio: text es una cadena como "2,25" o "3 482,7 kg". '
+            'Nunca use punto decimal ni coma para miles. Evite fracciones, listas, intervalos ni frases. '
+            'Convierta fracciones a decimales exactos. expression es una cadena con una operación, sin "=".')
+    elif bundle.subject == "espanol":
+        rules.append("Copie key_support_span del texto final sin cambiar signos, palabras ni tildes.")
+    else:
+        rules.append("Elija un único término literal de la evidencia o los conceptos. Copie exactamente "
+                     "la misma secuencia en support_terms y en la explicación. Nunca use un sinónimo. "
+                     "No anuncie un estímulo inexistente.")
     if (bundle.subject == "matematicas" and objective["workbook_code"] == "M02"
             and evidence["ordinal"] == 4 and difficulty == "medium"):
+        rules.remove(SUBJECT_RULES["matematicas"])
+        examples = [{"math": {"expression": "4,7 - 2,5"}}]
         rules.append(
             "M02 E4. Muestre en el enunciado cinco decimales distintos y desordenados, sin unidades. "
             "Exija ordenarlos de menor a mayor y preguntar por la diferencia entre el cuarto y el segundo "
             "valor de la secuencia ya ordenada. Cada opción es UN solo resultado numérico distinto, "
             "nunca una lista ni una permutación. Explique el orden completo y la resta. En math.expression "
-            "escriba la resta exacta de esos dos valores, sin el resultado. No use select.")
+            "escriba la resta exacta de esos dos valores, sin el resultado. No use select. "
+            'Ejemplo de formato, cambie los datos: 4,7; 1,3; 5,8; 2,5; 3,6. '
+            'Orden: 1,3 < 2,5 < 3,6 < 4,7 < 5,8. Cuarto menos segundo: 4,7 - 2,5 = 2,2. '
+            'Use una sola cifra decimal y coma en cada número. Escriba las opciones como cadenas JSON '
+            'con coma, por ejemplo {"label":"B","text":"2,2"}.')
     if bundle.subject in ("ciencias", "estudios_sociales"):
         rules.append(GROUNDING_RULE)
     if avoid_stems:
@@ -162,9 +184,9 @@ def generation_messages(bundle: GroundingBundle, difficulty: str, avoid_stems: l
         rules.append("Corrija estos problemas del intento anterior: " + "; ".join(revision_notes[:5]))
     user = (
         f"<curriculo>\n{curriculum}\n</curriculo>\n\nReglas:\n- " + "\n- ".join(rules)
-        + "\n\nFormato de salida (JSON):\n" + json.dumps(OUTPUT_SHAPE, ensure_ascii=False, indent=1)
+        + "\n\nFormato de salida (JSON):\n" + json.dumps(OUTPUT_SHAPE, ensure_ascii=False, separators=(",", ":"))
         + "\n\nEJEMPLO DE subject_checks (use esta estructura exacta):\n"
-        + " o ".join(json.dumps(e, ensure_ascii=False) for e in SUBJECT_CHECK_EXAMPLES[bundle.subject])
+        + " o ".join(json.dumps(e, ensure_ascii=False) for e in examples)
     )
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
