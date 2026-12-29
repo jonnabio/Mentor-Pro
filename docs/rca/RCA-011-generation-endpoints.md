@@ -101,3 +101,13 @@ model-specific endpoint listing. Accept display names only when they
 map to exactly one tag. Ambiguous names cannot qualify an endpoint.
 Reject mismatches before consuming content, retaining the actual charge
 or full unknown liability. See tests/app/test_paid_routing.py.
+
+## December 29 campaign follow-up
+
+The first 22 supervised outcomes had 18 rejections. Last successful generator dispatch
+was GPT-OSS for 15 rejections and four acceptances, Gemma for three rejections.
+Arithmetic output format, grounding, option quality and difficulty caused failures
+after successful provider responses. Single-slot seeding serialized independent work.
+Use bounded parallel slots within the same authorized plan, preserve deterministic
+checks, avoid ambiguous examples, and verify linked slot identity and adaptive
+backoff in tests/app/test_live_campaign.py. No student recovery claim follows from this.

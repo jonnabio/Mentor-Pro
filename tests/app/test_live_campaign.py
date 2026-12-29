@@ -92,7 +92,9 @@ def test_medium_decimal_order_prompt(catalog_conn):
     b = bundle(catalog_conn)
     changed = replace(b, objective=dict(b.objective, workbook_code="M02"),
                       evidence=dict(b.evidence, ordinal=4))
-    assert "nunca una lista" in generation_messages(changed, "medium")[1]["content"]
+    prompt = generation_messages(changed, "medium")[1]["content"]
+    assert "nunca una lista" in prompt and '"text":"2,2"' in prompt
+    assert '"expression": "4,7 - 2,5"' in prompt and '"select"' not in prompt
     assert "nunca una lista" not in generation_messages(b, "medium")[1]["content"]
 
 
@@ -105,6 +107,10 @@ def test_coverage_before_depth(fresh_db, policy):
     assert s == "matematicas" and len(plan) == 2 and all(c["difficulty"] == "medium" for c in plan)
     counts = [{"subject": s, "objective_code": "M02", "runs": 1, "validated": 2}]
     assert campaign.next_plan(bank, None, "test", subjects, counts, 2)[0] == "espanol"
+    counts = [dict(counts[0], validated=0, recent=True, runs=2)]
+    assert campaign.next_plan(bank, None, "test", subjects, counts, 2)[0] == "espanol"
+    assert campaign.next_plan(bank, None, "test", {"matematicas": subjects["matematicas"]},
+                              counts, 2)[0] == "cooling"
 
 
 def test_ordered_operands_need_blind_agreement(catalog_conn, monkeypatch):
@@ -122,3 +128,37 @@ def test_ordered_operands_need_blind_agreement(catalog_conn, monkeypatch):
     result = pipeline.generate_one(client_for(fake), MemoryUsageStore(), b, "medium")
     assert "solve" in [p for p, _ in fake.calls]
     assert result.status != "accepted"
+
+
+def test_campaign_pressure_and_recovery():
+    assert campaign.adapt(4, 4, 0, True) == (2, 30)
+    assert campaign.adapt(2, 4, 30, True) == (1, 60)
+    assert campaign.adapt(1, 4, 900, True) == (1, 900)
+    assert campaign.adapt(1, 4, 60, False) == (2, 0)
+    assert campaign.adapt(4, 4, 0, False) == (4, 0)
+
+
+def test_group_preserves_slot_ids_and_holds(monkeypatch):
+    from types import SimpleNamespace as Obj
+    linked = []
+    plan = [dict(cell=i, objective_code="M02", evidence_id="E4", evidence_ordinal=4,
+                 difficulty="medium") for i in range(1, 4)]
+    batch = dict(plan=plan, batch_id="supp-example", subject="matematicas", baseline_version="test")
+    grant = Obj(stopped=None, finish=lambda: {})
+    monkeypatch.setattr(seeding, "links", lambda *_: [])
+    monkeypatch.setattr(seeding, "_link", lambda lock, b, cell, req, origin: linked.append((cell, req)))
+    monkeypatch.setattr(seeding, "duplicate_reason", lambda *_: None)
+
+    def produce(*args, **kwargs):
+        assert kwargs["paid"] is grant and args[7].concurrency == 3
+        slots = args[6][0]["slots"]
+        assert [s["slot"] for s in slots] == [1, 2, 3]
+        return Obj(summary=lambda: {"calls": 7}, stop_reason="slot_retries_exhausted",
+                   slots=[Obj(status="failed"), Obj(status="accepted", item={"item_id": "q"}, request_id="r2"),
+                          Obj(status="accepted", item={"item_id": "q"}, request_id="r3")])
+    monkeypatch.setattr(seeding, "generate_set", produce)
+    out = seeding._generate(Obj(verify=lambda: True, url="test"), None, batch, plan,
+                            lambda: (Obj(close=lambda: None), None, None), 12,
+                            seeding.SetLimits(concurrency=3), lambda *_: grant, campaign_window=3)
+    assert out == (1, 7, None)
+    assert linked == [(2, "r2")]

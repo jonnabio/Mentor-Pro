@@ -267,8 +267,8 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
               llm_factory: Callable[[], tuple], max_calls: int, base: SetLimits,
               paid_opener: Callable[..., Any] | None = None,
               extra: dict[str, Any] | None = None,
-              existing: tuple = ()) -> tuple[int, int, str | None]:
-    """Generate gap cells one at a time with the unchanged pipeline; link each accepted, non-duplicate item.
+              existing: tuple = (), *, campaign_window: int = 1) -> tuple[int, int, str | None]:
+    """Generate single cells or bounded supervised groups with the unchanged pipeline; link each accepted, non-duplicate item.
 
     T055: with `paid_opener` the claimed PaidGrant is passed to the pipeline (qualified paid routes run first
     within the approval ceiling) and its final spend goes to `extra["paid"]`. Without it, a free
@@ -283,7 +283,13 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
     try:
         if paid_opener is not None:
             grant = paid_opener(client, usage_store)  # raises before any call when the approval is not usable
-        for cell in gaps:
+        if campaign_window != 1 and (grant is None or not batch["batch_id"].startswith("supp-")
+                                     or len(set(objective_of.values())) != 1
+                                     or not 1 < campaign_window <= base.concurrency):
+            raise ValueError("invalid supervised concurrency")
+        for start in range(0, len(gaps), campaign_window):
+            group = gaps[start:start + campaign_window]
+            cell = group[0]
             remaining = max_calls - calls
             if remaining <= 0:
                 return generated, calls, "run_call_limit"
@@ -294,24 +300,25 @@ def _generate(lock: SeedLock, catalog: psycopg.Connection, batch: dict[str, Any]
             same_objective = [r["item"] for c, r in active.items() if objective_of[c] == cell["objective_code"]]
             if existing and batch["batch_id"].startswith("supp-"):
                 same_objective.extend(existing)
-            allocation = [{"workbook_code": cell["objective_code"], "questions": 1, "slots": [
-                {"slot": cell["cell"], "evidence_id": cell["evidence_id"],
-                 "evidence_ordinal": cell["evidence_ordinal"], "difficulty": cell["difficulty"]}]}]
-            limits = replace(base, max_questions=1, max_calls_per_set=remaining, concurrency=1,
+            allocation = [{"workbook_code": cell["objective_code"], "questions": len(group), "slots": [
+                {"slot": c["cell"], "evidence_id": c["evidence_id"],
+                 "evidence_ordinal": c["evidence_ordinal"], "difficulty": c["difficulty"]} for c in group]}]
+            limits = replace(base, max_questions=len(group), max_calls_per_set=remaining, concurrency=len(group),
                              attempt_calls=ATTEMPT_CALLS)
             result = generate_set(catalog, client, usage_store, generation_store, batch["baseline_version"],
                                   batch["subject"], allocation, limits, practice_set_id=run_id,
                                   seed_items=same_objective, paid=grant)
             calls += result.summary()["calls"]
-            slot = result.slots[0]
-            if slot.status == "accepted" and duplicate_reason(slot.item, chosen) is None \
-                    and all(slot.item["item_id"] != i["item_id"] for i in chosen):
-                _link(lock, batch, cell["cell"], slot.request_id, "generated")
-                generated += 1
-            elif grant is None and "paid_option" not in extra:
-                option = _paid_option(client, result)
-                if option:
-                    extra["paid_option"] = option
+            for planned, slot in zip(group, result.slots, strict=True):
+                if (slot.status == "accepted" and duplicate_reason(slot.item, chosen) is None
+                        and all(slot.item["item_id"] != i["item_id"] for i in chosen)):
+                    _link(lock, batch, planned["cell"], slot.request_id, "generated")
+                    chosen.append(slot.item)
+                    generated += 1
+                elif grant is None and "paid_option" not in extra:
+                    option = _paid_option(client, result)
+                    if option:
+                        extra["paid_option"] = option
             if grant is not None and grant.stopped and grant.stopped != "authorization_ceiling":
                 return generated, calls, f"paid_{grant.stopped}"
             if result.stop_reason in ROUTE_STOPS.values():  # T064: stop the run, do not burn later cells
