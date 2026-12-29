@@ -104,18 +104,22 @@ or full unknown liability. See tests/app/test_paid_routing.py.
 
 ## December 29 campaign follow-up
 
-The first 22 supervised outcomes had 18 rejections. Last successful generator dispatch
-was GPT-OSS for 15 rejections and four acceptances, Gemma for three rejections.
-Arithmetic output format, grounding, option quality and difficulty caused failures
-after successful provider responses. Single-slot seeding serialized independent work.
-Use bounded parallel slots within the same authorized plan, preserve deterministic
-checks, avoid ambiguous examples, and verify linked slot identity and adaptive
-backoff in tests/app/test_live_campaign.py. No student recovery claim follows from this.
+The first 22 supervised outcomes had 18 rejections. Last successful generator
+dispatch was GPT-OSS for 15 rejections and four acceptances, Gemma for three
+rejections.
+Arithmetic output format, grounding, option quality and difficulty caused
+failures after successful provider responses. Single-slot seeding serialized
+independent work. Use bounded parallel slots within the same authorized plan,
+preserve deterministic checks, avoid ambiguous examples, and verify linked slot
+identity and adaptive backoff in tests/app/test_live_campaign.py. No student
+recovery claim follows from this.
 
-Independent review of #104 found the serial daily unknown-cost check blocked a
-second worker during normal provider latency. Match only this live child's active
-call IDs to pending rows under the same admission lock. Require the matched
-amount to equal total parent liability. Never subtract it from monetary exposure.
+Independent review of #104 found the serial daily unknown-cost check blocked
+a second worker during normal provider latency. Match only this live child's
+active call IDs to pending rows under the same admission lock. Require the
+matched amount to equal total parent liability. Never subtract it from
+monetary exposure.
 Release ownership even on errors. Orphaned calls and unknown costs continue to
 block. Partition attempt allowances per slot to preserve solve and review capacity.
-The live campaign regression synchronizes two mocked HTTP requests against PostgreSQL.
+The live campaign regression synchronizes two mocked HTTP requests against
+PostgreSQL.
