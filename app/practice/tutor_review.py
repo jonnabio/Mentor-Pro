@@ -80,6 +80,8 @@ class ReviewQueue:
         return out
 
     def _individual_batches(self):
+        if auto_eligibility():
+            return
         yield from self._batches().values()
         with psycopg.connect(self.url(), row_factory=dict_row) as conn:
             yield from conn.execute(
@@ -135,6 +137,8 @@ class ReviewQueue:
         per ID in request order: approved, already_reviewed (a verdict exists), not_pending (unknown here, not a
         generated question, or no longer actively linked) or error (the database refused; nothing recorded)."""
         self.ensure_schema()
+        if auto_eligibility():
+            return [{"request_id": rid, "status": "not_pending"} for rid in request_ids]
         url = self.url()
         batch_of = {r["request_id"]: b["batch_id"] for b in self._batches().values()
                     for r in seeding.links(url, b["batch_id"])}

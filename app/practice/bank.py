@@ -152,8 +152,8 @@ AUTO_ELIGIBILITY_ENV = "MENTOR_PRO_AUTO_ELIGIBILITY"
 
 
 def auto_eligibility(env: Mapping[str, str] = os.environ) -> bool:
-    """T072: automatic eligibility flag (`on` | `off`, default off). Anything else is a configuration error."""
-    raw = env.get(AUTO_ELIGIBILITY_ENV, "off").strip().lower()
+    """T072: automatic eligibility flag (`on` | `off`, default on). Anything else is a configuration error."""
+    raw = env.get(AUTO_ELIGIBILITY_ENV, "on").strip().lower()
     if raw not in ("on", "off"):
         raise ValueError(f"{AUTO_ELIGIBILITY_ENV} must be on or off")
     return raw == "on"

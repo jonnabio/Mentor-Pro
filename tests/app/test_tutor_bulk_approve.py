@@ -27,7 +27,8 @@ QUEUE = "/api/tutor/review/queue"
 
 
 @pytest.fixture()
-def six(url, catalog_conn, synthetic_client):  # noqa: F811
+def six(url, catalog_conn, synthetic_client, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", "off")
     batch_id = seed_run(url, catalog_conn)["batch_id"]  # six generated questions, cells 1..6, all pending
     _, schema = synthetic_client.app.state.catalog_target
     return review_app(url, schema), batch_id
