@@ -2204,6 +2204,27 @@
           "docs/progress/tasks.json"
         ]
       }
+    },
+    {
+      "id": "T075",
+      "name": "Tutor dashboard: progress, target date and bank cover",
+      "objective": "One tutor page from program to objective with student mastery, a configurable inherited target date (default 2027-09-30), a weekly coverage plan and bank replenishment actions (ADR-043).",
+      "status": "in_progress",
+      "role": "Developer",
+      "files": {
+        "create": [
+          "docs/planning/2026-12-30-T075-tutor-dashboard-plan.md",
+          "docs/adr/ADR-043-tutor-dashboard-target.md",
+          "app/practice/tutor_dashboard.py",
+          "app/static/dashboard.html",
+          "app/static/dashboard.js",
+          "tests/app/test_tutor_dashboard.py"
+        ],
+        "modify": [
+          "app/tutor_main.py",
+          "app/static/tutor.html"
+        ]
+      }
     }
   ]
 }
