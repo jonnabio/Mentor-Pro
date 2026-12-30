@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.main import BASELINE_VERSION, STATIC_DIR, SUBJECTS, ApiError
+from app.practice.tutor_dashboard import Dashboard, build_dashboard_router
 from app.practice.tutor_coverage import CoverageReport, build_coverage_router
 from app.practice.tutor_results import PracticeResults, build_practice_results_router
 from app.practice.tutor_review import ReviewQueue, build_reports_router, build_review_router
@@ -114,6 +115,11 @@ def create_tutor_app(database_url: str | None = None, token: str | None = None,
     # T069: quiz-size coverage per subject (read-only; the real composer decides availability).
     app.include_router(build_coverage_router(
         CoverageReport(lambda: database_url or db.database_url(), BASELINE_VERSION, SUBJECTS, catalog.open_catalog),
+        ApiError, token, hosts))
+
+    # T075 (ADR-043): progress, target date and bank cover; the only write is queuing an open request.
+    app.include_router(build_dashboard_router(
+        Dashboard(lambda: database_url or db.database_url(), BASELINE_VERSION, SUBJECTS, catalog.open_catalog),
         ApiError, token, hosts))
 
     @app.get("/tutor", include_in_schema=False)
