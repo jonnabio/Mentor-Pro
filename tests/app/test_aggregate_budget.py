@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from threading import Barrier, Lock
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from app.llm import aggregate, migrations, paid
 from app.llm.usage import UsageStore
@@ -139,6 +140,25 @@ def test_unsettled_and_unknown_exposure_preserved(budget):
     assert state["unknowns"] == 0 and state["liability_usd"] == 0
     assert float(state["actual_usd"]) == .004 and float(state["remaining_usd"]) == .096
     assert ask(client, usage, replace(grant, stopped=None)).status == "ok"
+
+
+def test_campaign_can_continue_to_twenty_not_above(budget):
+    propose, decide, store, client, usage, fake = budget
+    fake.key = (200, {"data": {"limit": 20, "limit_remaining": 20, "usage": 0}})
+    pid = propose()
+    row = store.get(pid)
+    estimate = dict(row["estimate"])
+    estimate["campaign"] = {"baseline": "test", "subjects": {}, "target": 250}
+    with store._connect() as conn:
+        conn.execute("UPDATE llm.paid_authorization SET estimate=%s WHERE authorization_id=%s",
+                     (Jsonb(estimate), pid))
+    decide(pid, "approve")
+    settings = replace(client.settings, max_usd_per_day=20)
+    state = aggregate.decide(store, settings, pid, "extend", "administrator", "20", 8,
+                             "fixture", paid.APPROVAL_TTL)
+    assert state["status"] == "approved"
+    with pytest.raises(ValueError, match="USD 20"):
+        decide(pid, "extend", "20.00000001", 3)
 
 
 def test_dispatch_uses_remaining_parent_limit(budget, fresh_db, monkeypatch):
