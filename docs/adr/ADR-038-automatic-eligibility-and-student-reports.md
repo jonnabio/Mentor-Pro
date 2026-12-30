@@ -48,10 +48,11 @@ A question is eligible when all of these hold:
 2. its latest verdict isn't `quarantined` (unchanged);
 3. it has no `open` student report (new; applies in both modes);
 4. it isn't held:
-   - **Flag off** (`MENTOR_PRO_AUTO_ELIGIBILITY` unset or `off`): the ADR-034
+   - **Flag on** (`MENTOR_PRO_AUTO_ELIGIBILITY=on`): a
+     seeder question needs an active batch link and batch review not failed;
+     a tutor verdict isn't required. It does not manufacture approval rows.
+   - **Flag off** (`MENTOR_PRO_AUTO_ELIGIBILITY=off`): the ADR-034
      and T051 rule applies unchanged.
-   - **Flag on**: a seeder question needs an active batch link, and its
-     batch review must not have `failed`. A tutor verdict isn't required.
 
 Curriculum, difficulty and composition constraints don't change; they live in
 the composer. Pending questions whose evidence is missing or outdated still

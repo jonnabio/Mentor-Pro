@@ -49,7 +49,7 @@ def _clean_sessions(url):  # noqa: F811
 
 @pytest.fixture()
 def bank(url, catalog_conn, synthetic_client, monkeypatch):  # noqa: F811
-    monkeypatch.delenv(AUTO, raising=False)
+    monkeypatch.setenv(AUTO, "off")
     _clean_sessions(url)
     batch_id = seed_run(url, catalog_conn)["batch_id"]  # six generated questions, cells 1..6, all pending
     _, schema = synthetic_client.app.state.catalog_target
@@ -135,6 +135,28 @@ def test_flag_on_serves_validated_questions_without_a_verdict(bank, url, catalog
     monkeypatch.setenv(AUTO, "on")
     assert all([r["request_id"] for r in eligible(url, catalog_conn, c)] == [cells[c]] for c in cells)
     assert verdicts(url) == before == []                                         # no approval was manufactured
+
+
+def test_flag_on_hides_manual_review_queue(bank, monkeypatch):  # noqa: F811
+    app, _ = bank
+    monkeypatch.setenv(AUTO, "on")
+    out = call(app, "/api/tutor/review/queue")
+    assert out.status_code == 200
+    body = out.json()
+    assert body["auto_eligibility"] is True
+    assert body["total"] == 0
+    assert all(count["pending"] == 0 for count in body["counts"])
+
+
+def test_flag_on_bulk_approve_creates_no_verdict(bank, url, monkeypatch):  # noqa: F811
+    app, batch_id = bank
+    monkeypatch.setenv(AUTO, "on")
+    cells = by_cell(url, batch_id)
+    out = call(app, "/api/tutor/review/bulk-approve", "POST",
+               {"request_ids": [cells[1], cells[2]]})
+    assert out.status_code == 200
+    assert [r["status"] for r in out.json()["results"]] == ["not_pending", "not_pending"]
+    assert verdicts(url) == []
 
 
 def test_flag_on_still_excludes_quarantine_failed_batch_and_failed_validation(bank, url, catalog_conn,  # noqa: F811

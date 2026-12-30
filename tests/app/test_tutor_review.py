@@ -69,7 +69,8 @@ def call(app, path, method="GET", json=None, headers=GOOD, client_ip=GATEWAY):
 
 
 @pytest.fixture()
-def pending(url, catalog_conn, synthetic_client):  # noqa: F811
+def pending(url, catalog_conn, synthetic_client, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", "off")
     batch_id = targeted(url, catalog_conn, "M02")["batch_id"]  # two generated questions, cells 3 and 4
     _, schema = synthetic_client.app.state.catalog_target
     return review_app(url, schema), batch_id
