@@ -15,7 +15,9 @@ from psycopg.conninfo import make_conninfo
 
 from app.llm import costs, migrations, paid
 from app.llm.router import route
-from app.llm.usage import MemoryUsageStore, UsageStore, paid_exposure
+from app.llm.usage import MemoryUsageStore, UsageStore, paid_exposure, refusal
+from app.llm.settings import LlmSettings
+from types import SimpleNamespace
 from test_openrouter import MSG, completion, failing_free
 from test_paid_approval import PAID, Billing, grant_for, history, make
 
@@ -303,6 +305,19 @@ def test_explicit_http_refusal_reconciles_to_zero(fresh_db, error_kind):
     assert usage.today()["paid_unknown"] == 0
     state = store.get("PA-no-charge")
     assert state["spent_usd"] == 0 and state["unknown_cost_calls"] == 0
+
+
+def test_campaign_unknown_exposure_continues_below_twenty():
+    settings = LlmSettings(api_key="test", allow_paid=True, max_usd_per_day=20,
+                           paid_model="test/paid")
+    grant = SimpleNamespace(campaign=True, authorization_id="PA-test",
+                            max_usd_per_day=20,
+                            permits=lambda record, settings: True)
+    record = {"tier": "paid", "authorization_id": "PA-test", "liability_usd": 0.001}
+    assert refusal({"requests": 1, "paid_unknown": 1,
+                    "paid_exposure_usd": 19.998}, record, settings, grant) is None
+    assert refusal({"requests": 1, "paid_unknown": 1,
+                    "paid_exposure_usd": 19.999}, record, settings, grant) is not None
 
 
 def test_postgres_unknown_paid_cost_survives_migration(fresh_db):
