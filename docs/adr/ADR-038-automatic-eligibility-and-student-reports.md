@@ -1,8 +1,8 @@
 # ADR-038: Automatic Question Eligibility and Student Reports
 
 > **Status:** Accepted (T072, PO decision 2026-11-19). Automatic eligibility
-> is on by default. It can be disabled explicitly with
-> `MENTOR_PRO_AUTO_ELIGIBILITY=off`. Amends
+> ships behind a flag that is off by default. Activating it in production
+> needs a separate PO authorization. Amends
 > [ADR-034](ADR-034-question-bank-foundation.md) (human approval holds new
 > seeder questions) and the operational queue threshold from T066.
 > **Date:** 2026-11-19
@@ -48,7 +48,7 @@ A question is eligible when all of these hold:
 2. its latest verdict isn't `quarantined` (unchanged);
 3. it has no `open` student report (new; applies in both modes);
 4. it isn't held:
-   - **Flag on by default** (`MENTOR_PRO_AUTO_ELIGIBILITY` unset or `on`): a
+   - **Flag on** (`MENTOR_PRO_AUTO_ELIGIBILITY=on`): a
      seeder question needs an active batch link and batch review not failed;
      a tutor verdict isn't required. It does not manufacture approval rows.
    - **Flag off** (`MENTOR_PRO_AUTO_ELIGIBILITY=off`): the ADR-034

@@ -161,7 +161,7 @@ open. Scheduler, eligibility and T071-T074 evidence remain unchanged.
 - **Production:** `v2026.11.30-1` (`@sha256:1eeb958e…aafb64`), healthy,
   schema `0001`. Previous release `v2026.11.24-1` (rollback allowed by
   label).
-- **Flags:** automatic eligibility on by default, `OPENROUTER_ALLOW_PAID=false`,
+- **Flags:** automatic eligibility off (unset), `OPENROUTER_ALLOW_PAID=false`,
   scheduler paused (reason unchanged). No open reports.
 - **Branches:** `main` = `980cc4e`; `dev` = `980cc4e` plus this handoff
   commit.

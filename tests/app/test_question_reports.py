@@ -113,8 +113,8 @@ def fingerprint(url):  # noqa: F811
 # ---------------------------------------------------------------- eligibility (ADR-038 D2)
 
 
-def test_flag_parsing_defaults_on_and_refuses_unknown_values():
-    assert auto_eligibility({}) is True
+def test_flag_parsing_defaults_off_and_refuses_unknown_values():
+    assert auto_eligibility({}) is False
     assert auto_eligibility({AUTO: "on"}) is True and auto_eligibility({AUTO: " OFF "}) is False
     with pytest.raises(ValueError):
         auto_eligibility({AUTO: "yes"})
