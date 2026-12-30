@@ -154,6 +154,24 @@ def test_t065_generation_prompt_states_subject_difficulty(catalog_conn, subject)
     assert (prompts.GROUNDING_RULE in user) == (subject in ("ciencias", "estudios_sociales"))
 
 
+def test_el06_prompt_requires_literary_character_thoughts(catalog_conn):
+    base = bundle(catalog_conn, "espanol", "EL01")
+    objective = {**base.objective,
+                 "workbook_code": "EL06",
+                 "text_es": "Infiere pensamientos de los personajes de un texto literario.",
+                 "concepts_es": "Inferencia: conclusión implícita sustentada en gestos, acciones y diálogos."}
+    evidence = {**base.evidence, "ordinal": 1,
+                "id": "PNE2026-PRI-ESP-SUM-B1-A6-E1",
+                "text_es": "Comprende qué se entiende por pensamiento de un personaje."}
+    grounded = dataclasses.replace(base, objective=objective, evidence=evidence)
+    user = prompts.generation_messages(grounded, "medium")[1]["content"]
+    assert "EL06" in user
+    assert "relato original literario" in user
+    assert "pensamiento implícito" in user
+    assert "al menos dos indicios textuales" in user
+    assert "texto original no literario" not in user
+
+
 def test_t065_rubric_judges_against_the_unchanged_definition(catalog_conn):
     """Independent difficulty validation is unchanged: the rubric never sees the generator's criteria."""
     item = MATH_ITEM
