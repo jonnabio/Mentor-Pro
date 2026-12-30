@@ -6,6 +6,8 @@ from psycopg.types.json import Jsonb
 
 from app.llm import limits
 
+CONTINUE_UNTIL_USD = Decimal("20")
+
 
 def allowance(value):
     """External key limits can have sub-ledger precision. Never round available funds up."""
@@ -69,11 +71,20 @@ def admit(conn, child_id, amount, tracked, active_amount=0):
     threshold = money(est["warn_usd"])
     if config:
         live = config["policy"]
-        cap = min(parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+        cap = (
+            min(CONTINUE_UNTIL_USD, parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+            if est.get("campaign")
+            else min(parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+        )
         remaining = cap - state["actual_usd"] - state["liability_usd"] - money(amount)
         threshold = cap * live["warning_percent"] / 100
     calls = state["remaining_calls"] - 1
-    if state["unknowns"] or state["liability_usd"] != active_amount or calls < 0 or remaining < 0:
+    projected_exposure = state["actual_usd"] + state["liability_usd"] + money(amount)
+    if est.get("campaign"):
+        unsafe = projected_exposure >= CONTINUE_UNTIL_USD
+    else:
+        unsafe = state["unknowns"] or state["liability_usd"] != active_amount
+    if unsafe or calls < 0 or remaining < 0:
         return False
     version = len(est["revisions"])
     if (remaining <= threshold or calls == 0) and not any(
@@ -108,6 +119,8 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
                             finished_at=now() WHERE (authorization_id=%s OR estimate->>'parent'=%s)
                             AND status IN ('approved','in_use')""", (parent_id, parent_id))
             return {"id": parent_id, "status": "revoked"}
+        if est.get("campaign") and action == "extend" and money(usd) > CONTINUE_UNTIL_USD:
+            raise ValueError("campaign may extend only to USD 20")
         config = limits.current(conn)
         if config:
             settings = limits.effective(settings, config)
@@ -115,14 +128,22 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
             if money(usd) > Decimal(str(config["policy"]["replenishment_usd"])):
                 raise ValueError("above administrator replenishment limit")
         if (not settings.allow_paid or not settings.paid_policy or settings.paid_policy != est["policy"]
-                or not isinstance(requests, int) or requests < 1 or requests > settings.max_requests_per_day
-                or money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
-                                    allowance(est["available_usd"]))):
+                or not isinstance(requests, int) or requests < 1 or requests > settings.max_requests_per_day):
             raise ValueError("invalid aggregate policy or limits")
         if est.get("campaign") and action == "extend":
-            raise ValueError("a campaign has a fixed signed ceiling")
+            if money(usd) > min(money(settings.max_usd_per_day),
+                                CONTINUE_UNTIL_USD, allowance(est["available_usd"])):
+                raise ValueError("invalid aggregate policy or limits")
+        elif money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
+                              allowance(est["available_usd"])):
+            raise ValueError("invalid aggregate policy or limits")
         if action == "extend":
-            if (not reason.strip() or money(usd) < money(est["usd"]) or requests < est["requests"]
+            if est.get("campaign"):
+                if (not reason.strip() or money(usd) > CONTINUE_UNTIL_USD
+                        or money(usd) < money(est["usd"]) or requests < est["requests"]
+                        or (money(usd) == money(est["usd"]) and requests == est["requests"])):
+                    raise ValueError("campaign may extend only to USD 20 and requires a larger cap")
+            elif (not reason.strip() or money(usd) < money(est["usd"]) or requests < est["requests"]
                     or (money(usd) == money(est["usd"]) and requests == est["requests"])):
                 raise ValueError("increase a cap and supply a reason")
         elif action == "approve":

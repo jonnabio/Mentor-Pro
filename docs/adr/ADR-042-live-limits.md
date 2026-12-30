@@ -24,6 +24,8 @@ uncertain charges. After interruption reconcile open children before
 resuming. For rollback stop the worker, settle or retain liabilities and
 revoke live grants before reverting all writers together.
 Leave the additive limit_revision ledger intact. Older writers use environment limits.
+Campaign generation continues for unresolved or interrupted holdings while aggregate
+exposure remains below USD 20. At USD 20 or above, new paid attempts stop.
 
 ## Concurrent slots within a child
 

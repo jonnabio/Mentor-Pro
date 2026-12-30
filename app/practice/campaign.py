@@ -154,7 +154,10 @@ def issue(store, pid, subject, batch, settings):
         settings = limits.effective(settings, policy)
         cap = min(remaining, Decimal(str(settings.paid_max_usd_per_operation)), Decimal(str(settings.max_usd_per_day)))
         calls = min(state["remaining_calls"], campaign["workflow"]["calls_max"] * len(plan))
-        if state["unknowns"] or state["liability_usd"] or calls < seeding.ATTEMPT_CALLS or cap <= 0:
+        projected_exposure = state["actual_usd"] + state["liability_usd"]
+        unresolved = bool(state["unknowns"] or state["liability_usd"])
+        if ((unresolved and projected_exposure >= aggregate.CONTINUE_UNTIL_USD)
+                or calls < seeding.ATTEMPT_CALLS or cap <= 0):
             raise paid.PaidRefused("insufficient campaign headroom or unsettled charge")
         aid = "PA-" + uuid.uuid4().hex[:12]
         frozen = {"baseline": campaign["baseline"], "plan": plan, "max_calls": calls, "campaign": pid,
