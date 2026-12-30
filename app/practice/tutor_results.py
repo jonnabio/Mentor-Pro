@@ -171,7 +171,26 @@ class PracticeResults:
                                 ORDER BY updated_at DESC LIMIT 50""", [])
         for row in pending + closed:
             row["created_at"], row["updated_at"] = row["created_at"].isoformat(), row["updated_at"].isoformat()
-        return {"subjects": subjects, "pending": pending, "closed": closed}
+        totals = self._rows(
+            """SELECT
+                 (SELECT count(*) FROM generation.question_attempt WHERE status='accepted' AND item IS NOT NULL) accepted,
+                 (SELECT count(*) FROM generation.bank_batch_item WHERE active) active_links,
+                 (SELECT count(*) FROM (SELECT DISTINCT ON(request_id) request_id, verdict
+                                        FROM generation.bank_item_review
+                                        ORDER BY request_id, review_id DESC) v
+                  WHERE v.verdict='approved') approved,
+                 (SELECT count(*) FROM (SELECT DISTINCT ON(request_id) request_id, verdict
+                                        FROM generation.bank_item_review
+                                        ORDER BY request_id, review_id DESC) v
+                  WHERE v.verdict='quarantined') quarantined,
+                 (SELECT count(*) FROM generation.question_attempt q
+                  WHERE q.status='accepted' AND q.item IS NOT NULL
+                    AND (SELECT verdict FROM generation.bank_item_review v
+                         WHERE v.request_id=q.request_id
+                         ORDER BY v.review_id DESC LIMIT 1) IS DISTINCT FROM 'quarantined') not_quarantined""", [])
+        return {"subjects": subjects, "pending": pending, "closed": closed,
+                "totals": totals[0] if totals else {
+                    "accepted": 0, "active_links": 0, "approved": 0, "quarantined": 0, "not_quarantined": 0}}
 
     def questions(self, subject: str | None = None, objective: str | None = None, date_from: date | None = None,
                   date_to: date | None = None, source: str | None = None) -> dict[str, Any]:
