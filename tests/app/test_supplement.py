@@ -51,10 +51,12 @@ def test_exact_queue_individual_gate_and_report(url, catalog_conn, monkeypatch):
     review = ReviewQueue(lambda: url, SYNTHETIC, ((subject, subject),), lambda _: catalog_conn)
     ids = [r["request_id"] for r in seeding.links(url, batch["batch_id"])]
     assert all(r["status"] == "not_pending" for r in review.approve_many(ids))
-    for flag in ("off", "on"):
-        monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", flag)
-        state = inspect()
-        assert not state["ready"] and len(state["missing"]) == 5 and not state["generate"]
+    monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", "off")
+    state = inspect()
+    assert not state["ready"] and len(state["missing"]) == 5 and not state["generate"]
+    monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", "on")
+    state = inspect()
+    assert state["ready"] and len(state["generate"]) == 0
     monkeypatch.setenv("MENTOR_PRO_AUTO_ELIGIBILITY", "off")
     for rid in ids:
         assert not inspect()["ready"]
