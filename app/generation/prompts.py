@@ -176,6 +176,17 @@ def generation_messages(bundle: GroundingBundle, difficulty: str, avoid_stems: l
             'Orden: 1,3 < 2,5 < 3,6 < 4,7 < 5,8. Cuarto menos segundo: 4,7 - 2,5 = 2,2. '
             'Use una sola cifra decimal y coma en cada número. Escriba las opciones como cadenas JSON '
             'con coma, por ejemplo {"label":"B","text":"2,2"}.')
+    if bundle.subject == "espanol" and objective["workbook_code"] == "EL06":
+        rules.remove(SUBJECT_RULES["espanol"])
+        examples = [{"reading": {"key_support_span": "Ana sostuvo la carta junto al pecho y volvió a leerla."}}]
+        rules.append(
+            "EL06. Incluya en stimulus un relato original literario de 60 a 120 palabras, con personajes "
+            "concretos, acciones, diálogo o gestos que permitan inferir qué pensó un personaje. Pregunte "
+            "por un pensamiento implícito, no por qué se dijo literalmente ni por una opinión del lector. "
+            "La respuesta correcta debe sustentarse en al menos dos indicios textuales. Los distractores "
+            "son interpretaciones plausibles pero no respaldadas por esos indicios; no invente hechos que "
+            "el relato no contiene. En key_support_span copie exactamente dos señales textuales consecutivas "
+            "o un fragmento breve que las incluya.")
     if bundle.subject in ("ciencias", "estudios_sociales"):
         rules.append(GROUNDING_RULE)
     if avoid_stems:
