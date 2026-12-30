@@ -383,6 +383,12 @@ const TRIGGER_ES = {
 const REQUEST_STATUS_ES = { open: "Por generar", candidates_generated: "Generadas, esperan su revisión" };
 
 function renderBank(bank) {
+  if (bank.totals) {
+    $("bank-totals").textContent =
+      `Banco: ${bank.totals.accepted} preguntas aceptadas · ${bank.totals.approved} aprobadas · ` +
+      `${bank.totals.quarantined} en cuarentena · ${bank.totals.not_quarantined} no cuarentenadas · ` +
+      `${bank.totals.active_links} enlaces activos.`;
+  }
   $("bank-empty").hidden = bank.subjects.length > 0;
   $("bank-subjects").replaceChildren(...bank.subjects.map((s) => {
     const t = s.totals;

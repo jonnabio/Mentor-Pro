@@ -68,6 +68,15 @@ def counts(url):
                 for t in ("generation.bank_item_review", "practice.session", "generation.question_attempt")]
 
 
+def test_bank_overview_reports_global_question_totals(bank, url):  # noqa: F811
+    from app.practice.tutor_results import PracticeResults
+    out = PracticeResults(lambda: url).bank_overview()
+    totals = out["totals"]
+    assert set(totals) == {"accepted", "active_links", "approved", "quarantined", "not_quarantined"}
+    assert totals["accepted"] >= totals["not_quarantined"] >= totals["approved"]
+    assert totals["active_links"] >= totals["approved"]
+
+
 def test_sizes_blockers_and_pending_per_subject(bank, url):  # noqa: F811
     before = counts(url)
     response = call(bank, "/api/tutor/coverage?subject=matematicas")
