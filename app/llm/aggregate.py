@@ -71,13 +71,20 @@ def admit(conn, child_id, amount, tracked, active_amount=0):
     threshold = money(est["warn_usd"])
     if config:
         live = config["policy"]
-        cap = (CONTINUE_UNTIL_USD if est.get("campaign")
-               else min(parent["ceiling_usd"], Decimal(str(live["replenishment_usd"]))))
+        cap = (
+            min(CONTINUE_UNTIL_USD, parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+            if est.get("campaign")
+            else min(parent["ceiling_usd"], Decimal(str(live["replenishment_usd"])))
+        )
         remaining = cap - state["actual_usd"] - state["liability_usd"] - money(amount)
         threshold = cap * live["warning_percent"] / 100
     calls = state["remaining_calls"] - 1
     projected_exposure = state["actual_usd"] + state["liability_usd"] + money(amount)
-    if projected_exposure >= CONTINUE_UNTIL_USD or calls < 0 or remaining < 0:
+    if est.get("campaign"):
+        unsafe = projected_exposure >= CONTINUE_UNTIL_USD
+    else:
+        unsafe = state["unknowns"] or state["liability_usd"] != active_amount
+    if unsafe or calls < 0 or remaining < 0:
         return False
     version = len(est["revisions"])
     if (remaining <= threshold or calls == 0) and not any(
@@ -118,18 +125,18 @@ def decide(store, settings, parent_id, action, role, usd, requests, reason, ttl)
         if config:
             settings = limits.effective(settings, config)
             ttl = limits.duration(conn, ttl)
-            if (money(usd) > Decimal(str(config["policy"]["replenishment_usd"]))
-                    and not (est.get("campaign") and action == "extend"
-                             and money(usd) <= CONTINUE_UNTIL_USD)):
+            if money(usd) > Decimal(str(config["policy"]["replenishment_usd"])):
                 raise ValueError("above administrator replenishment limit")
         if (not settings.allow_paid or not settings.paid_policy or settings.paid_policy != est["policy"]
                 or not isinstance(requests, int) or requests < 1 or requests > settings.max_requests_per_day):
             raise ValueError("invalid aggregate policy or limits")
-        if not (est.get("campaign") and action == "extend"
-                and money(usd) <= CONTINUE_UNTIL_USD):
-            if money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
-                                allowance(est["available_usd"])):
+        if est.get("campaign") and action == "extend":
+            if money(usd) > min(money(settings.max_usd_per_day),
+                                CONTINUE_UNTIL_USD, allowance(est["available_usd"])):
                 raise ValueError("invalid aggregate policy or limits")
+        elif money(usd) > min(money(settings.max_usd_per_day), money(est["policy"]["batch"]["usd"]),
+                              allowance(est["available_usd"])):
+            raise ValueError("invalid aggregate policy or limits")
         if action == "extend":
             if est.get("campaign"):
                 if (not reason.strip() or money(usd) > CONTINUE_UNTIL_USD

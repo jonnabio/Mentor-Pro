@@ -131,14 +131,14 @@ def test_unsettled_and_unknown_exposure_preserved(budget):
                   liability_usd=.049))
     store.settle(first, .049, None)
     decide(pid, "extend", ".1", 12)
-    assert ask(client, usage, replace(grant, stopped=None)).status == "ok"
+    assert ask(client, usage, replace(grant, stopped=None)).status == "budget_blocked"
     assert decide(pid, "status")["unknowns"] == 1
-    assert fake.chat_models() == [A]
+    assert not fake.chat_models()
     usage.set_cost("unknown", .004)
     usage.set_cost("unknown", .008)
     state = decide(pid, "status")
     assert state["unknowns"] == 0 and state["liability_usd"] == 0
-    assert float(state["actual_usd"]) == .008 and float(state["remaining_usd"]) == .092
+    assert float(state["actual_usd"]) == .004 and float(state["remaining_usd"]) == .096
     assert ask(client, usage, replace(grant, stopped=None)).status == "ok"
 
 
@@ -153,7 +153,9 @@ def test_campaign_can_continue_to_twenty_not_above(budget):
         conn.execute("UPDATE llm.paid_authorization SET estimate=%s WHERE authorization_id=%s",
                      (Jsonb(estimate), pid))
     decide(pid, "approve")
-    state = decide(pid, "extend", "20", 8)
+    settings = replace(client.settings, max_usd_per_day=20)
+    state = aggregate.decide(store, settings, pid, "extend", "administrator", "20", 8,
+                             "fixture", paid.APPROVAL_TTL)
     assert state["status"] == "approved"
     with pytest.raises(ValueError, match="USD 20"):
         decide(pid, "extend", "20.00000001", 3)
