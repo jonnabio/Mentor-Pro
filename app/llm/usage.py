@@ -126,7 +126,11 @@ def refusal(usage: dict[str, Any], record: dict[str, Any], settings: LlmSettings
             return "paid authorization unavailable"
         exposure = Decimal(str(usage["paid_exposure_usd"]))
         limit = Decimal(str(settings.max_usd_per_day if live else min(settings.max_usd_per_day, grant.max_usd_per_day)))
-        if usage["paid_unknown"] or exposure + Decimal(str(record["liability_usd"])) > limit:
+        campaign = getattr(grant, "campaign", False)
+        projected = exposure + Decimal(str(record["liability_usd"]))
+        unknown_block = usage["paid_unknown"] and not (
+            campaign and projected < Decimal("20"))
+        if unknown_block or projected > limit:
             return "paid fallback blocked by the daily USD budget"
     return None
 
