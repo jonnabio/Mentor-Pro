@@ -101,11 +101,17 @@ def evaluate(expression: str) -> Fraction:
     """Evaluate + - * / ( ) over es-CR numbers exactly.
 
     Numbers use plain digits or a decimal comma ("2,5"); write thousands
-    without separators inside expressions ("12500"). Dots, names, calls and
-    any other syntax are rejected.
+    without separators inside expressions ("12500"). A decimal dot is read as
+    a comma ("2.5"), except before exactly three digits ("1.000", ambiguous).
+    Names, calls and any other syntax are rejected.
     """
     if len(expression) > MAX_EXPRESSION_LENGTH:
         raise ValueError(f"expression longer than {MAX_EXPRESSION_LENGTH} characters")
+    # Expressions never group thousands, so a dot is a decimal point unless it is followed by exactly three digits
+    # ("1.000" stays ambiguous, as in options). "12.5" and "3.1416" are read as 12,5 and 3,1416.
+    if re.search(r"\d\.\d{3}(?!\d)", expression):
+        raise AmbiguousNumberError("a dot followed by exactly three digits is ambiguous in expressions")
+    expression = re.sub(r"(\d)\.(\d)", r"\1,\2", expression)
     if "." in expression:
         raise AmbiguousNumberError("dots are not allowed in expressions")
     normalized = expression.replace("×", "*").replace("÷", "/").replace("−", "-")

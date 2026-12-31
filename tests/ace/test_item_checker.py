@@ -71,6 +71,23 @@ def test_ambiguous_number_fails(item_by_subject, records_by_id, validator):
     assert "M02" in failing_ids(run(item, records_by_id, validator))
 
 
+def test_shared_option_unit_is_used_when_unit_is_empty(item_by_subject, records_by_id, validator):
+    """1.7.1: "₡ 12" in every option with an empty "unit" is the same quantity, not a unit mismatch."""
+    item = item_by_subject["matematicas"]
+    item["subject_checks"]["math"].pop("unit", None)
+    for o in item["options"]:
+        o["text"] = "₡ " + o["text"]
+    checks = {c["id"]: c for c in run(item, records_by_id, validator)["checks"]}
+    assert checks["M02"]["status"] == "pass"
+
+
+def test_mixed_option_units_still_fail(item_by_subject, records_by_id, validator):
+    item = item_by_subject["matematicas"]
+    item["subject_checks"]["math"].pop("unit", None)
+    item["options"][0]["text"] = "₡ " + item["options"][0]["text"]
+    assert "M02" in failing_ids(run(item, records_by_id, validator))
+
+
 def test_math_without_expression_fails(item_by_subject, records_by_id, validator):
     item = item_by_subject["matematicas"]
     del item["subject_checks"]

@@ -74,9 +74,12 @@ def test_evaluate_rejects_non_arithmetic(expression):
         evaluate(expression)
 
 
-def test_evaluate_rejects_dots_and_long_input():
+def test_evaluate_reads_unambiguous_decimal_dots_and_rejects_long_input():
+    # Expressions never group thousands: "1.5" and "3.1416" are decimals; "1.000" stays ambiguous.
+    assert evaluate("1.5 + 1") == Fraction(5, 2)
+    assert evaluate("9*3.1416/2") == Fraction(9 * 31416, 20000)
     with pytest.raises(AmbiguousNumberError):
-        evaluate("1.5 + 1")
+        evaluate("1.000 + 1")
     with pytest.raises(ValueError):
         evaluate("1+" * 150 + "1")
 
