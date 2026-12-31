@@ -101,8 +101,10 @@ def mastery_history(attempts: list[dict[str, Any]], codes: list[str], today: dat
 
 class Dashboard:
     def __init__(self, url: Callable[[], str], baseline: str, subjects: tuple[tuple[str, str], ...],
-                 open_catalog: Callable[[str], psycopg.Connection]):
+                 open_catalog: Callable[[str], psycopg.Connection],
+                 writing: Callable[[], dict[str, Any]] | None = None):
         self.url, self.baseline, self.subjects, self.open_catalog = url, baseline, subjects, open_catalog
+        self.writing = writing  # T075b: Producción escrita summary (completed tutor evaluations only)
 
     def _connect(self) -> psycopg.Connection:
         conn = psycopg.connect(self.url(), autocommit=True, row_factory=dict_row)
@@ -180,7 +182,15 @@ class Dashboard:
         for row in pending:
             row["created_at"] = row["created_at"].isoformat()
         t = self.target()
-        return {"today": today.isoformat(), "usage_days": USAGE_DAYS, "statuses": list(STATUSES),
+        writing = None
+        if self.writing is not None:
+            try:
+                w = self.writing()
+                writing = {"activity": w["activity"], "dimensions": w["dimensions"], "coverage": w["coverage"],
+                           "notice_es": w["notice_es"]}
+            except Exception:  # noqa: BLE001  the writing schema may be unmigrated; the rest still loads
+                writing = None
+        return {"today": today.isoformat(), "min_distinct": thresholds.min_distinct, "writing": writing, "usage_days": USAGE_DAYS, "statuses": list(STATUSES),
                 "mastered": list(MASTERED),
                 "target": {"date": t.target_date.isoformat(), "review_weeks": t.review_weeks, "scope": t.scope,
                            "default": DEFAULT_TARGET.isoformat()},
