@@ -123,3 +123,17 @@ Release ownership even on errors. Orphaned calls and unknown costs continue to
 block. Partition attempt allowances per slot to preserve solve and review capacity.
 The live campaign regression synchronizes two mocked HTTP requests against
 PostgreSQL.
+
+## Math medium yield, 2026-12-31
+
+PB-91d5a5d95359 produced no question for five Matemáticas medium cells
+(M03, M04, M08, M09, M11). A replay of 487 rejected math attempts from
+the last 30 days found two deterministic checker refusals of correct
+form: options with one shared unit ("₡ 4 305") while `unit` was empty,
+and decimal dots in `expression` ("9*3.1416/2"). Checker 1.7.1 takes the
+shared option unit when `unit` is empty and reads a dot as a decimal
+point unless exactly three digits follow (still ambiguous). Mixed units,
+duplicate values and key mismatches still fail. Replay: 44 of 487 now
+pass the math check (28 of 196 medium). The remaining medium failures are
+mainly keys that differ from the computed answer, a generator accuracy
+problem; the checker must keep refusing them.

@@ -28,7 +28,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cr_math import AmbiguousNumberError, evaluate, parse_quantity  # noqa: E402
 
-CHECKER_VERSION = "1.7.0"  # 1.7.0: F01 reads coordinated modifiers ("tejidos muscular y epitelial") (T065)
+CHECKER_VERSION = "1.7.1"  # 1.7.1: M02 takes the shared option unit when "unit" is empty. 1.7.0: F01 reads coordinated modifiers ("tejidos muscular y epitelial") (T065)
 # 1.6.0: a proof must establish what the stem asks (M04 property and select rules)
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "question-engine" / "question-item.schema.json"
 
@@ -301,6 +301,15 @@ def check_math(item: dict[str, Any]) -> tuple[list[Check], bool]:
         # A bare number restates the claimed key instead of computing it.
         return [_check("M01", "fail", "expression must compute the answer, not restate a number")], False
     unit = spec.get("unit", "")
+    if not unit:
+        # 1.7.1: generators often write "₡ 4 305" in every option and leave "unit" empty. One shared unit on all
+        # options is unambiguous; mixed or partial units still fail below. The key must still equal one option.
+        try:
+            shared = {parse_quantity(o.get("text", ""))[1] for o in item.get("options", [])}
+        except ValueError:
+            shared = set()
+        if len(shared) == 1:
+            unit = shared.pop()
 
     values: dict[str, Fraction] = {}
     for opt in item.get("options", []):
