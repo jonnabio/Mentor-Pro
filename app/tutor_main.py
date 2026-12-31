@@ -30,6 +30,7 @@ from app.practice.tutor_coverage import CoverageReport, build_coverage_router
 from app.practice.tutor_results import PracticeResults, build_practice_results_router
 from app.practice.tutor_review import ReviewQueue, build_reports_router, build_review_router
 from app.writing.migrations import SchemaMigrationRequired
+from app.writing import progress
 from app.writing.routes import WritingService
 from app.writing.tutor import build_tutor_router
 from curriculum import catalog, db
@@ -119,7 +120,8 @@ def create_tutor_app(database_url: str | None = None, token: str | None = None,
 
     # T075 (ADR-043): progress, target date and bank cover; the only write is queuing an open request.
     app.include_router(build_dashboard_router(
-        Dashboard(lambda: database_url or db.database_url(), BASELINE_VERSION, SUBJECTS, catalog.open_catalog),
+        Dashboard(lambda: database_url or db.database_url(), BASELINE_VERSION, SUBJECTS, catalog.open_catalog,
+                  lambda: progress.summary(*service.get().progress_inputs())),
         ApiError, token, hosts))
 
     @app.get("/tutor", include_in_schema=False)

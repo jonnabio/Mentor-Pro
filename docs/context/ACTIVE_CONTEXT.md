@@ -1,4 +1,19 @@
-# Active Context: 2026-12-29 (RCA-011 open, T071/T073 Gate C pending)
+# Active Context: 2026-12-31 (T075 deployed, PB-91d5a5d95359 dispatched)
+
+## Tutor dashboard T075, December 31
+
+PR 118 and 119 merged (main `cd8c339`). Release `v2026.12.31-1`
+(`sha256:19f6ff2b…5ebe54`) deployed with backup
+`mentor_pro_2026-12-31_041238.dump`, smoke 13/13. ADR-043 sets the
+program target 2027-09-30 with four review weeks. The tutor console is
+`https://macedonianserver.tailb0ac04.ts.net:8443/tutor`, Panel general.
+T075b adds evidence counts below five questions and Producción escrita.
+
+PO revoked PB-bc0acf9f4eea (USD 0.25 spent) and approved
+PB-91d5a5d95359, USD 2 for Matemáticas and Español. Eleven children
+used 115 calls and USD 0.007164 for nine questions. Five math medium
+cells produced none. Tutor review is pending. USD 1.99 remains until
+January 3. Scheduler paused and automatic eligibility off.
 
 ## Accelerated supervised coverage
 
