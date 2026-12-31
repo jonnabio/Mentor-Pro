@@ -2225,6 +2225,31 @@
           "app/static/tutor.html"
         ]
       }
+    },
+    {
+      "id": "T076",
+      "name": "Automated 3-2-1 verified backups, shrinkage guard, and G3 recovery",
+      "objective": "Daily restore-verified backups with priority-table non-shrinkage alerts (progress per objective and question bank), GPG-encrypted cloud and Tailscale off-site sync, 30d/12m/pinned retention, Uptime Kuma push monitoring, and G3 disaster recovery runbook (ADR-044).",
+      "status": "review",
+      "role": "Developer",
+      "result_file": "docs/progress/task_T076_result.md",
+      "files": {
+        "create": [
+          "docs/adr/ADR-044-automated-backups-and-recovery.md",
+          "docs/planning/2026-12-31-T076-backup-and-recovery-plan.md",
+          "deploy/mentorpro_backup_ops.py",
+          "deploy/mentorpro-backup.service",
+          "deploy/mentorpro-backup.timer",
+          "scripts/ops/pull_backups.ps1",
+          "docs/runbooks/database-recovery.md",
+          "tests/app/test_deploy_backup_ops.py"
+        ],
+        "modify": [
+          "docs/runbooks/production-deployment.md",
+          "docs/runbooks/README.md",
+          "docs/progress/tasks.json"
+        ]
+      }
     }
   ]
 }

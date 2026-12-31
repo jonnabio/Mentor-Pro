@@ -119,9 +119,16 @@ order, each a PO decision:
 Count open reports read-only:
 `docker exec -i mentor-pro-postgres-1 psql -U mentor_pro_admin -d mentor_pro -X -c "SELECT count(*) FROM generation.question_report WHERE status = 'open'"`.
 
-**Retention.** Ten routine dumps plus every pre-migration dump, no
-automatic deletion (ADR-033). On 2026-10-31: 4 dumps, 528K; nothing
-deleted.
+**Retention and scheduled backups (ADR-044, amends ADR-033).** Daily
+restore-verified backups run via `mentorpro-backup.timer` (`03:05` local
+time) with priority-table non-shrinkage checks, GPG-encrypted off-site copies
+(cloud + Tailscale pull), and Uptime Kuma Push alerts. Retention keeps the
+last 30 daily dumps, 12 monthly dumps, and every pre-deploy/pre-migration
+dump referenced in `/opt/mentor-pro/RELEASES` or
+`/etc/mentor-pro/pinned-backups.txt` (including
+`mentor_pro_2026-10-31_170927.dump`). Disk alerts trigger below 5 GB or 15%
+free. For setup, alert response, and step-by-step G3 database recovery, see
+[Database Recovery Runbook](./database-recovery.md).
 
 **Obsolete on the server (remove later, only with separate
 authorization):** `compose.deploy.yml` and its copies `.bak`,

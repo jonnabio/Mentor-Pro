@@ -23,6 +23,8 @@ Runbooks provide:
 |---------|---------|----------|
 | [High Error Rate](./high-error-rate.md) | Error rate > threshold | High |
 | [Service Down](./service-down.md) | Health check failing | Critical |
+| [Database Recovery & Automated Backups](./database-recovery.md) | Data loss, shrinkage alert, or backup failure | Critical |
+| [Production Deployment](./production-deployment.md) | Release, rollback, or migration | High |
 
 ### Suggested additions
 
