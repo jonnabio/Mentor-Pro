@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mentor Pro · Panel general</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#141210,#efebe6);--mute:light-dark(#5f5a54,#a59e96);--line:light-dark(#cfcac3,#3a3531);--acc:#c8371e;--ok:light-dark(#2f6b4f,#6fbf95);--warn:light-dark(#b7791f,#e0a64a);--bad:#c8371e;--empty:light-dark(#8d1f0f,#ff6a4d);
+--p0:light-dark(#d9d4cd,#3a3531);--p1:light-dark(#b3aca3,#5c554e);--p2:#c8371e;--p3:light-dark(#d9a441,#d9a441);--p4:light-dark(#5c9b7a,#6fbf95);--p5:light-dark(#1f4d38,#a8e0c0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+main{max-width:1240px;margin:0 auto;padding:20px 16px 60px}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:end;border-bottom:2px solid var(--ink);padding-bottom:14px}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.05;margin:0;font-weight:700;max-width:24ch}
+h2{font-size:22px;margin:0 0 4px}
+h3{font-size:17px;margin:0 0 8px}
+.small{font-size:13px;color:var(--mute)}
+.sample{font-size:13px;color:var(--mute);margin-top:6px}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:15px;margin:16px 0}
+.crumbs button{background:none;border:0;color:var(--acc);font:inherit;cursor:pointer;padding:8px 2px;text-decoration:underline}
+.crumbs span{color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:18px 0}
+.kpi{background:var(--panel);padding:14px 16px}
+.kpi b{display:block;font-size:32px;line-height:1.1}
+.kpi.alert b{color:var(--acc)}
+.plan{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;margin-bottom:26px}
+@media(max-width:900px){.plan{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);padding:16px}
+#chart{width:100%;height:260px;display:block}
+.cfg label{display:block;font-size:14px;font-weight:700;margin:12px 0 4px}
+.cfg input,.cfg select{width:100%;min-height:44px;font:inherit;font-size:16px;padding:6px 10px;border:2px solid var(--ink);background:var(--panel);color:var(--ink)}
+.cfg input:focus-visible,.cfg select:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.rules{margin:12px 0 0;padding-inline-start:18px;font-size:14px}
+.rules li{margin:3px 0}
+.pace{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-top:12px}
+.pace b{display:block;font-size:26px;line-height:1.1}
+.subjects{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+.sub{background:var(--panel);border:1px solid var(--line);padding:16px;cursor:pointer;text-align:start;font:inherit;color:inherit;display:grid;gap:9px}
+.sub:hover,.sub:focus-visible{outline:2px solid var(--ink);outline-offset:-1px}
+.sub.sel{outline:3px solid var(--acc);outline-offset:-2px}
+.sub .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.chip{font-size:13px;font-weight:700;padding:2px 8px;border-radius:99px;color:#fff;white-space:nowrap}
+.chip.ok{background:var(--ok)}.chip.warn{background:var(--warn)}.chip.bad{background:var(--bad)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big{font-size:30px;font-weight:700;line-height:1}
+.big small{font-size:13px;font-weight:500;color:var(--mute)}
+.stack{display:flex;height:14px;background:var(--line)}
+.stack i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:10px;height:10px;margin-inline-end:5px;vertical-align:-1px}
+.c-av{background:var(--ink)}.c-used{background:light-dark(#a9a39b,#6d665f)}.c-pend{background:repeating-linear-gradient(45deg,var(--warn) 0 3px,transparent 3px 6px)}
+.p0{background:var(--p0)}.p1{background:var(--p1)}.p2{background:var(--p2)}.p3{background:var(--p3)}.p4{background:var(--p4)}.p5{background:var(--p5)}
+.detail{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;margin-top:10px;align-items:start}
+@media(max-width:900px){.detail{grid-template-columns:minmax(0,1fr)}}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:start}
+th{font-size:13px;color:var(--mute);font-weight:500}
+td.cell{padding:3px}
+.cell button{width:100%;min-height:44px;border:0;font:inherit;font-weight:700;cursor:pointer;color:#fff;display:grid;place-items:center;line-height:1.1}
+.cell button small{font-weight:400;font-size:12px;opacity:.9}
+.cell button:focus-visible,.cell button.sel{outline:3px solid var(--ink);outline-offset:1px}
+.s-ok{background:var(--ok)}.s-warn{background:var(--warn)}.s-bad{background:var(--bad)}.s-empty{background:var(--empty)}
+.name{font-weight:700;white-space:nowrap}
+.prog{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:14px}
+.dot{width:12px;height:12px;border-radius:3px;flex:none}
+.wk{font-size:13px;color:var(--mute);white-space:nowrap}
+.meter{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.2em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.meter .bar{height:10px;background:var(--line)}
+.meter .bar i{display:block;height:100%;background:var(--ink)}
+.btns{display:grid;gap:8px;margin-top:14px}
+button.act{min-height:44px;font:inherit;font-weight:700;border:2px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer;padding:8px 12px;text-align:start}
+button.act.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button.act:disabled{opacity:.45;cursor:default}
+button.act:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.note{font-size:13px;color:var(--mute);border-inline-start:3px solid var(--warn);padding-inline-start:8px;margin-top:10px}
+.queue td:last-child{text-align:end}
+.queue button{min-height:36px;font:inherit;font-size:14px;border:1px solid var(--ink);background:none;color:var(--ink);cursor:pointer;padding:4px 10px}
+.toast{position:fixed;inset-inline:16px;bottom:16px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);padding:12px 16px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <p class="small" style="margin:0 0 6px">Consola del tutor · Avance y banco de preguntas</p>
+    <h1 id="verdict"></h1>
+  </div>
+  <p class="small" style="margin:0" id="asof"></p>
+</header>
+<p class="sample"><a href="/tutor">← Consola del tutor</a> · <span id="status" role="status">Cargando…</span></p>
+
+<section class="kpis" id="kpis" aria-label="Resumen"></section>
+
+<section class="plan" aria-label="Plan hacia la meta">
+  <div class="card">
+    <h2 id="planTitle"></h2>
+    <p class="small" id="planSub" style="margin:0 0 8px"></p>
+    <div class="legend"><span><i style="background:var(--ink)"></i>Dominados (real)</span><span><i style="background:var(--acc)"></i>Plan necesario</span><span><i style="background:repeating-linear-gradient(90deg,var(--mute) 0 4px,transparent 4px 7px)"></i>Proyección al ritmo actual</span><span><i style="background:var(--line)"></i>Repaso final</span></div>
+    <svg id="chart" role="img" aria-label="Objetivos dominados por semana: real, plan y proyección"></svg>
+    <div class="pace" id="pace"></div>
+  </div>
+  <div class="card cfg">
+    <h2>Meta y reglas del plan</h2>
+    <label for="target">Fecha meta (todos los objetivos)</label>
+    <input type="date" id="target" value="2027-09-30">
+    <label for="review">Semanas de repaso final antes de la meta</label>
+    <select id="review"><option value="2">2 semanas</option><option value="4" selected>4 semanas</option><option value="6">6 semanas</option></select>
+    <label for="scope">Ámbito</label>
+    <select id="scope"><option value="program" selected>Programa (lo heredan todos los estudiantes)</option></select>
+    <div class="btns"><button class="act primary" id="save" type="button">Guardar meta</button></div>
+    <ul class="rules">
+      <li><b>Dominado</b> = «Buen dominio» o mejor, con ≥5 preguntas distintas en primer intento.</li>
+      <li>Materia nueva termina antes del repaso final; el repaso usa práctica mixta y simulacros.</li>
+      <li>25 % de cada semana es repaso espaciado de objetivos ya dominados.</li>
+      <li>Práctica intercalada: 2–3 objetivos por sesión, no uno solo.</li>
+      <li>Primero los objetivos con refuerzo pendiente, luego los nuevos en orden del programa.</li>
+    </ul>
+    <div class="btns"><button class="act" id="reset" type="button">Volver a 30 sep 2027</button></div>
+  </div>
+</section>
+
+<h2>Materias</h2>
+<p class="small" style="margin:0 0 10px">Avance = objetivos dominados. Cobertura del banco = preguntas sin usar ÷ uso diario (14 días). Selecciona una materia.</p>
+<div class="legend" id="statusLegend" style="margin-bottom:6px"></div>
+<div class="legend" style="margin-bottom:10px"><span><i class="c-used"></i>Usadas</span><span><i class="c-av"></i>Sin usar</span><span><i class="c-pend"></i>Pendientes de revisión</span></div>
+<div class="subjects" id="subjects"></div>
+
+<nav class="crumbs" id="crumbs" aria-label="Ubicación"></nav>
+
+<div class="detail">
+  <section class="card">
+    <h2 id="mapTitle"></h2>
+    <p class="small" style="margin:0 0 10px">Cada objetivo muestra el avance del estudiante, la semana planificada y el banco por nivel (sin usar/aprobadas y días que alcanzan). Toca una celda para ver detalle y acciones.</p>
+    <div class="legend" style="margin-bottom:10px"><span><i class="s-ok"></i>Banco suficiente (más de 10 días)</span><span><i class="s-warn"></i>Bajo (4 a 10)</span><span><i class="s-bad"></i>Reponer (≤3)</span><span><i class="s-empty"></i>Vacío</span></div>
+    <div class="scroll"><table id="map"></table></div>
+  </section>
+  <aside class="card" id="panel" aria-live="polite"></aside>
+</div>
+
+<section class="card" style="margin-top:18px">
+  <h2>Solicitudes de reposición</h2>
+  <p class="small" style="margin:0 0 10px">Cada solicitud necesita aprobación de gasto (T055) y revisión individual antes de llegar al estudiante.</p>
+  <div class="scroll"><table class="queue"><thead><tr><th>Materia</th><th>Objetivo</th><th>Nivel</th><th>Motivo</th><th>Estado</th><th></th></tr></thead><tbody id="queue"></tbody></table></div>
+</section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
