@@ -80,6 +80,9 @@ button.act:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .toast{position:fixed;inset-inline:16px;bottom:16px;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);padding:12px 16px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:700px){#writing .two{grid-template-columns:minmax(0,1fr)}}
+#wDims .meter{grid-template-columns:12em minmax(0,1fr) 3.2em}
+#wDims .meter span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -128,6 +131,18 @@ button.act:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 <div class="legend" id="statusLegend" style="margin-bottom:6px"></div>
 <div class="legend" style="margin-bottom:10px"><span><i class="c-used"></i>Usadas</span><span><i class="c-av"></i>Sin usar</span><span><i class="c-pend"></i>Pendientes de revisión</span></div>
 <div class="subjects" id="subjects"></div>
+
+<section class="card" id="writing" style="margin-top:18px" hidden>
+  <h2>Producción escrita</h2>
+  <p class="small" style="margin:0 0 10px">Solo evaluaciones completadas por el tutor. Promedio por dimensión: última calificación de 0 a 4.</p>
+  <div class="kpis" id="wKpis" style="margin:0 0 14px"></div>
+  <div class="two" style="gap:24px">
+    <div><h3>Textos por nivel (evaluados/entregados)</h3><div id="wLevels"></div></div>
+    <div><h3>Desempeño por dimensión</h3><div id="wDims"></div></div>
+  </div>
+  <p class="small" id="wNote" style="margin:10px 0 0"></p>
+  <div class="btns" style="max-width:320px"><a class="act" href="/tutor" style="text-decoration:none">Ir a Entregas para evaluar</a></div>
+</section>
 
 <nav class="crumbs" id="crumbs" aria-label="Ubicación"></nav>
 

@@ -108,3 +108,16 @@ def test_mastery_history_counts_objectives_by_week():
     new = [{"objective_code": "M02", "is_correct": True, "answered_at": now} for _ in range(5)]
     hist = mastery_history(old + new, ["M01", "M02", "M03"], now.date(), Thresholds())
     assert hist[-1] == 2 and hist[-2] == 1 and hist[0] == 0
+
+
+def test_overview_includes_writing_and_evidence_minimum(url, dash):  # noqa: F811
+    summary = {"activity": {"submitted": 2}, "dimensions": [], "coverage": {"total": 0}, "notice_es": "n",
+               "criteria": ["not sent"]}
+    d = Dashboard(lambda: url, SYNTHETIC, SUBJECTS, open_catalog, lambda: summary)
+    out = d.overview()
+    assert out["writing"]["activity"] == {"submitted": 2} and "criteria" not in out["writing"]
+    assert out["min_distinct"] == Thresholds.from_env().min_distinct
+
+    def broken():
+        raise RuntimeError("writing schema not migrated")
+    assert Dashboard(lambda: url, SYNTHETIC, SUBJECTS, open_catalog, broken).overview()["writing"] is None

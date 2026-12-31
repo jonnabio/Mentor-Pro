@@ -28,16 +28,16 @@ async function api(path, method = "GET", body) {
   return data;
 }
 
-let D, S = [], STAT = [], DONE = 4, HIST = [], today, cfg, DEFAULT_TARGET;
+let D, S = [], STAT = [], DONE = 4, MIN = 5, HIST = [], today, cfg, DEFAULT_TARGET;
 const st = {sub: null, obj: null, lv: null};
 
 function load(data) {
-  D = data; today = parse(data.today); STAT = data.statuses; DEFAULT_TARGET = data.target.default;
+  D = data; today = parse(data.today); STAT = data.statuses; DEFAULT_TARGET = data.target.default; MIN = data.min_distinct || 5;
   DONE = Math.min(...data.mastered.map(m => STAT.indexOf(m)));
   cfg = {target: data.target.date, review: data.target.review_weeks};
   S = data.subjects.filter(s => s.objectives.length).map(s => {
     const objs = s.objectives.map(o => ({code: o.code, st: STAT.indexOf(o.status),
-      acc: o.distinct ? o.first_correct / o.distinct : null, cells: {}}));
+      acc: o.distinct ? o.first_correct / o.distinct : null, n: o.distinct, k: o.first_correct, cells: {}}));
     for (const c of s.cells) {
       const o = objs.find(x => x.code === c.objective_code);
       if (o) o.cells[c.difficulty] = {ap: c.eligible, unused: c.unused, used: c.eligible - c.unused,
@@ -89,6 +89,8 @@ const worst = s => { let w = null; for (const o of s.objs) for (const [l] of LV)
 const bankLevel = s => { const w = worst(s), d = daysSub(s); return w.d <= 3 || d <= 7 ? "bad" : d <= 21 ? "warn" : "ok"; };
 const lowCells = s => s.objs.flatMap(o => LV.map(([l]) => ({o: o.code, l, c: o.cells[l], d: daysCell(o.cells[l])}))).filter(x => x.d <= 3).sort((a, b) => a.d - b.d);
 const needFor = c => Math.max(1, Math.ceil(c.rate * COVER_DAYS) - c.unused, 3 - c.unused);
+// T075b: below the minimum, show the count, not a percentage that looks like mastery.
+const evid = o => o.n < MIN ? (o.n ? ` · ${o.n} de ${MIN} preguntas (${o.k} ${o.k === 1 ? "correcta" : "correctas"})` : "") : ` · ${Math.round(o.acc * 100)}%`;
 const statusBar = objs => `<span class="stack" aria-hidden="true">${STAT.map((_, k) => { const n = objs.filter(o => o.st === k).length; return n ? `<i class="p${k}" style="width:${n / objs.length * 100}%"></i>` : ""; }).join("")}</span>`;
 
 function header(P) {
@@ -172,7 +174,7 @@ function mapT(P, sch) {
   $("mapTitle").textContent = `${s.name}: avance y banco por objetivo`;
   $("map").innerHTML = `<thead><tr><th>Objetivo</th><th>Avance del estudiante</th><th>Semana plan</th>${LV.map(([, n]) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${s.objs.map(o => {
     const due = sch[s.code + o.code];
-    return `<tr><td class="name"><button class="act" style="min-height:36px;padding:4px 8px;border-width:1px" data-o="${esc(o.code)}">${esc(o.code)}</button></td><td><span class="prog"><span class="dot p${o.st}"></span>${LABEL[STAT[o.st]]}${o.acc != null ? ` · ${Math.round(o.acc * 100)}%` : ""}</span></td><td class="wk">${due ? fmtS(due) : "Repaso"}</td>${LV.map(([l]) => {
+    return `<tr><td class="name"><button class="act" style="min-height:36px;padding:4px 8px;border-width:1px" data-o="${esc(o.code)}">${esc(o.code)}</button></td><td><span class="prog"><span class="dot p${o.st}"></span>${LABEL[STAT[o.st]]}${evid(o)}</span></td><td class="wk">${due ? fmtS(due) : "Repaso"}</td>${LV.map(([l]) => {
       const c = o.cells[l], d = daysCell(c), k = lvl(d), sel = st.obj === o.code && st.lv === l;
       return `<td class="cell"><button class="s-${k}${sel ? " sel" : ""}" data-o="${esc(o.code)}" data-l="${l}" aria-label="${esc(o.code)} ${lvName(l)}: ${c.unused} de ${c.ap} sin usar, ${dTxt(d)}">${c.unused}/${c.ap}<small>${dTxt(d)}</small></button></td>`;
     }).join("")}</tr>`;
@@ -196,7 +198,7 @@ ${bad.length ? bad.map(x => `<button class="act" data-o="${esc(x.o)}" data-l="${
     const o = s.objs.find(x => x.code === st.obj), due = sch[s.code + o.code];
     const ap = sum(LV, ([l]) => o.cells[l].ap), un = sum(LV, ([l]) => o.cells[l].unused);
     h = `<p class="small" style="margin:0">${esc(s.name)}</p><h2>${esc(o.code)}${st.lv ? " · " + lvName(st.lv) : ""}</h2>
-<p class="prog" style="font-size:16px"><span class="dot p${o.st}"></span><b>${LABEL[STAT[o.st]]}</b>${o.acc != null ? ` · ${Math.round(o.acc * 100)}% primer intento` : ""}</p>
+<p class="prog" style="font-size:16px"><span class="dot p${o.st}"></span><b>${LABEL[STAT[o.st]]}</b>${evid(o)}${o.n >= MIN ? " en primer intento" : ""}</p>${o.n < MIN ? `<p class="small" style="margin:4px 0 0">El estado necesita ${MIN} preguntas distintas en primer intento; faltan ${MIN - o.n}.</p>` : ""}
 <p style="margin:4px 0 0">${due ? `Dominar antes del <b>${fmt(due)}</b>.` : "Dominado: entra en repaso espaciado."} ${STAT[o.st] === "needs_reinforcement" ? "Prioridad: refuerzo con preguntas nuevas." : ""}</p>`;
     if (st.lv) {
       const c = o.cells[st.lv], d = daysCell(c), k = lvl(d), need = needFor(c);
@@ -219,7 +221,22 @@ function q() {
     : `<tr><td colspan="6" class="small">No hay solicitudes abiertas.</td></tr>`;
 }
 
-function all() { const P = plan(), sch = schedule(P); header(P); kpis(P); planCard(P); subjects(P); crumbs(); mapT(P, sch); panel(P, sch); q(); }
+function writing() {
+  const w = D.writing, box = $("writing"); box.hidden = !w; if (!w) return;
+  const a = w.activity, last = a.last_practice_at ? fmt(new Date(a.last_practice_at)) : "sin práctica";
+  const mx = Math.max(1, ...a.levels.map(l => l.submitted));
+  $("wKpis").innerHTML = [["Textos entregados", a.submitted, `${a.exercises_submitted} ejercicios`],
+    ["Evaluaciones completadas", a.evaluations_completed, `${a.exercises_evaluated} ejercicios`],
+    ["Por evaluar", a.evaluations_pending, "esperan al tutor", a.evaluations_pending > 0],
+    ["Mejoras entregadas", a.improvements, `${a.improvements_pending} por evaluar`],
+    ["Última práctica", last, ""]]
+    .map(([k, v, n, al]) => `<div class="kpi${al ? " alert" : ""}"><span class="small">${k}</span><b>${esc(v)}</b><span class="small">${esc(n)}</span></div>`).join("");
+  $("wLevels").innerHTML = a.levels.map(l => `<div class="meter"><span>Nivel ${esc(l.ordinal)}</span><span class="bar"><i style="width:${l.submitted / mx * 100}%"></i></span><span>${l.evaluated}/${l.submitted}</span></div>`).join("");
+  $("wDims").innerHTML = w.dimensions.map(d => `<div class="meter"><span title="${esc(d.name_es)}">${esc(d.name_es)}</span><span class="bar"><i style="width:${d.latest_points_ratio == null ? 0 : d.latest_points_ratio * 100}%;background:var(--ok)"></i></span><span>${d.average_latest_points == null ? "—" : d.average_latest_points.toFixed(1)}</span></div>`).join("");
+  $("wNote").textContent = `${w.coverage.evaluated || 0} de ${w.coverage.total} criterios con evaluación. ${w.notice_es}`;
+}
+
+function all() { const P = plan(), sch = schedule(P); header(P); kpis(P); planCard(P); subjects(P); writing(); crumbs(); mapT(P, sch); panel(P, sch); q(); }
 
 async function refresh() {
   try { load(await api("/api/tutor/dashboard")); $("status").textContent = ""; all(); }
