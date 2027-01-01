@@ -1,0 +1,15 @@
+[Unit]
+Description=Mentor-Pro daily restore-verified backup and encrypted off-site sync (ADR-044)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+EnvironmentFile=-/etc/mentor-pro/backup.env
+ExecStart=/usr/bin/python3 /usr/local/lib/mentor-pro/mentorpro_backup_ops.py run
+TimeoutStartSec=900
+StandardOutput=journal
+StandardError=journal

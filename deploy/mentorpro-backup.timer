@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Mentor-Pro daily backup at 03:05 local time (ADR-044)
+
+[Timer]
+OnCalendar=*-*-* 03:05:00
+RandomizedDelaySec=120
+Persistent=true
+Unit=mentorpro-backup.service
+
+[Install]
+WantedBy=timers.target
