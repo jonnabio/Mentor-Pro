@@ -45,19 +45,41 @@ sudo gpg --list-keys --keyid-format LONG
 rm /tmp/mentorpro-backup-public.asc
 ```
 
-### 1.2 Configure Cloud Off-Site Storage (`rclone`)
+### 1.2 Configure Cloud Off-Site Storage (Google Drive via `rclone`)
 
-Install `rclone` on `macedonianserver` and create a root-only config for your
-chosen cloud provider (OneDrive, Google Drive, or Backblaze B2):
+Install `rclone` on `macedonianserver` and create a root-only Google Drive
+remote using the least-privilege `drive.file` scope (grants access **only**
+to files created by `rclone`, never to other files in your Google Drive):
 
 ```bash
 sudo apt-get update && sudo apt-get install -y rclone
-# Configure interactively (remote name: mentorpro-cloud), then move to root-only config:
 rclone config
+```
+
+In the `rclone config` wizard:
+
+1. `n` (New remote) -> name: `mentorpro-cloud`
+2. Storage type: `drive` (Google Drive)
+3. `client_id` / `client_secret`: press Enter (defaults)
+4. `scope`: choose **`3` (`drive.file` — access only to files created by
+   rclone)**
+5. `service_account_file`: press Enter (blank)
+6. Edit advanced config? `n`
+7. Use web browser to automatically authenticate? **`n`** (headless server).
+   Copy the `rclone authorize "drive" ...` command printed by the server,
+   run it on your Windows PC to sign in to Google in your browser, and paste
+   the resulting token back into `macedonianserver`.
+8. Configure as Shared Drive (Team Drive)? `n` -> Confirm `y` -> Quit `q`.
+
+Move the config into root-only `/etc/mentor-pro/rclone.conf`, create the
+dedicated backup folder, and verify connectivity:
+
+```bash
 sudo install -d -m 700 -o root -g root /etc/mentor-pro
 sudo install -m 600 -o root -g root ~/.config/rclone/rclone.conf /etc/mentor-pro/rclone.conf
 rm -f ~/.config/rclone/rclone.conf
-sudo rclone lsd --config /etc/mentor-pro/rclone.conf mentorpro-cloud:
+sudo rclone mkdir --config /etc/mentor-pro/rclone.conf mentorpro-cloud:Mentor-Pro-Backups
+sudo rclone lsd --config /etc/mentor-pro/rclone.conf mentorpro-cloud:Mentor-Pro-Backups
 ```
 
 ### 1.3 Create Uptime Kuma Push Monitor and `/etc/mentor-pro/backup.env`

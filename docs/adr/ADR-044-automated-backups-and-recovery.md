@@ -62,7 +62,9 @@ Two critical data-protection gaps remain:
      `/var/backups/mentor-pro-encrypted/` (ciphertext, `0640`).
    - **Copy 2 (cloud, server-initiated):** `rclone copy` using root-only
      `/etc/mentor-pro/rclone.conf` (`0600`) pushes `.dump.gpg`, `.sha256`,
-     and `.verify` to a private cloud remote after each `BACKUP OK`.
+     and `.verify` to a private Google Drive folder (`drive.file`
+     least-privilege scope so `rclone` can access only files it creates)
+     after each `BACKUP OK`.
    - **Copy 3 (Windows workstation, Tailscale pull):**
      `scripts/ops/pull_backups.ps1` pulls `/var/backups/mentor-pro-encrypted/`
      over Tailscale SSH as `jonnabio` (no `sudo`) and verifies every
