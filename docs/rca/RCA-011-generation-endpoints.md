@@ -137,3 +137,11 @@ duplicate values and key mismatches still fail. Replay: 44 of 487 now
 pass the math check (28 of 196 medium). The remaining medium failures are
 mainly keys that differ from the computed answer, a generator accuracy
 problem; the checker must keep refusing them.
+
+### Checker 1.7.2, 2027-01-01
+
+The medium test (grant `PB-e7e950ba8a1c`, USD 0.003, 50 calls) made 2
+questions, all M04. M03, M08 and M09 failed because their options are
+expressions or names. M11 failed L02 because options had no unit. ADR-045
+adds expression options, a blind-solve path for non-numeric options and the
+spec unit. Replay: 161 of 487 stored rejections now pass the math checks.
