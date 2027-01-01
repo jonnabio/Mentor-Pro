@@ -574,3 +574,45 @@ def test_para_and_comparar_are_not_property_cues(item_by_subject, records_by_id,
                         "¿Cuántos globos son para cada aula?", ["18", "24", "26", "138"], "B",
                         {"expression": "144 / 6"})
     assert run(item, records_by_id, validator)["math_proven"] is True
+
+
+# --- 1.7.2 (ADR-044) ---------------------------------------------------------------------------------------------
+
+
+def test_172_expression_options_are_evaluated():
+    import item_checker as ic
+    item = {"options": [{"label": "A", "text": "4×1 000 + 3×100 + 5"}, {"label": "B", "text": "4×1 000 + 3×10 + 5"},
+                        {"label": "C", "text": "4×100 + 3×10 + 5"}, {"label": "D", "text": "43"}],
+            "answer_key": "A", "stem": "¿Cuál es la notación desarrollada de 4 305?",
+            "subject_checks": {"math": {"expression": "4*1000+3*100+5"}}}
+    checks, proven = ic.check_math(item)
+    codes = {c["id"]: c["status"] for c in checks}
+    assert codes["M03"] == "pass" and proven is False  # 1000 is not in the text: blind solve decides
+
+
+def test_172_non_numeric_options_go_to_blind_solve():
+    import item_checker as ic
+    item = {"options": [{"label": x, "text": t} for x, t in zip("ABCD", ["Rombo", "Romboide", "Trapecio", "Cuadrado"])],
+            "answer_key": "B", "stem": "¿Qué figura tiene…?", "subject_checks": {"math": {"expression": "1+1"}}}
+    checks, proven = ic.check_math(item)
+    assert [c["status"] for c in checks] == ["warn"] and proven is False
+
+
+def test_172_mixed_numeric_and_word_options_still_fail():
+    import item_checker as ic
+    item = {"options": [{"label": "A", "text": "12"}, {"label": "B", "text": "Rombo"}],
+            "answer_key": "A", "stem": "x", "subject_checks": {"math": {"expression": "6+6"}}}
+    checks, _ = ic.check_math(item)
+    assert checks[0]["id"] == "M02" and checks[0]["status"] == "fail"
+
+
+def test_172_spec_unit_added_to_unitless_options():
+    import item_checker as ic
+    item = {"options": [{"label": x, "text": t} for x, t in zip("ABCD", ["32", "28", "26", "30"])],
+            "subject_checks": {"math": {"unit": "m²", "expression": "24+6"}}}
+    ic.apply_spec_unit(item)
+    assert [o["text"] for o in item["options"]] == ["32 m²", "28 m²", "26 m²", "30 m²"]
+    mixed = {"options": [{"label": "A", "text": "32 m²"}, {"label": "B", "text": "28"}],
+             "subject_checks": {"math": {"unit": "m²", "expression": "24+6"}}}
+    ic.apply_spec_unit(mixed)
+    assert mixed["options"][1]["text"] == "28"

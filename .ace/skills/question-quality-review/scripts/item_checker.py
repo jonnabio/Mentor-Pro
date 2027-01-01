@@ -28,7 +28,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cr_math import AmbiguousNumberError, evaluate, parse_quantity  # noqa: E402
 
-CHECKER_VERSION = "1.7.1"  # 1.7.1: M02 takes the shared option unit when "unit" is empty. 1.7.0: F01 reads coordinated modifiers ("tejidos muscular y epitelial") (T065)
+CHECKER_VERSION = "1.7.2"  # 1.7.2: expression options, non-numeric options to the blind solve, spec unit on unitless options (ADR-045). 1.7.1: M02 takes the shared option unit when "unit" is empty. 1.7.0: F01 reads coordinated modifiers ("tejidos muscular y epitelial") (T065)
 # 1.6.0: a proof must establish what the stem asks (M04 property and select rules)
 SCHEMA_PATH = Path(__file__).resolve().parents[3] / "schemas" / "question-engine" / "question-item.schema.json"
 
@@ -291,7 +291,51 @@ def check_duplicates(item: dict[str, Any], bank: list[dict[str, Any]]) -> list[C
 
 # --------------------------------------------------------------------------- subject checks
 
+RE_OPERATOR_IN_OPTION = re.compile(r"\d\s*[+×*÷/−-]\s*\(?\d")
+
+
+def option_value(text: str) -> tuple[Fraction, str]:
+    """1.7.2: a number with optional unit, or an arithmetic expression ("4×1 000 + 3×100 + 5"), unitless."""
+    try:
+        return parse_quantity(text)
+    except AmbiguousNumberError:
+        raise
+    except ValueError:
+        if not RE_OPERATOR_IN_OPTION.search(text):
+            raise
+        return evaluate(re.sub(r"(?<=\d)[ \u00a0](?=\d{3}(?!\d))", "", text)), ""
+
+
+def _is_numeric(text: str) -> bool:
+    try:
+        option_value(text)
+        return True
+    except (ValueError, ZeroDivisionError):
+        return False
+
+
+def apply_spec_unit(item: dict[str, Any]) -> None:
+    """1.7.2: when subject_checks.math.unit is set and every option is a bare number, add the unit to each option,
+    so the student sees "30 m²". Mixed options (some with a unit) are left unchanged and still fail M02."""
+    unit = (item.get("subject_checks", {}).get("math") or {}).get("unit", "")
+    options = item.get("options", [])
+    if not unit or not options:
+        return
+    try:
+        if any(parse_quantity(o.get("text", ""))[1] for o in options):
+            return
+    except ValueError:
+        return
+    for o in options:
+        o["text"] = f"{o['text'].strip()} {unit}"
+
+
 def check_math(item: dict[str, Any]) -> tuple[list[Check], bool]:
+    options = item.get("options", [])
+    if options and not any(_is_numeric(o.get("text", "")) for o in options):
+        # 1.7.2: figure names, properties or words. Exact arithmetic cannot prove them; the independent blind solve
+        # must agree with the key (RCA-002). Mixed numeric/non-numeric options still fail M02 below.
+        return [_check("M04", "warn", "options are not numeric; independent solve required")], False
     spec = item.get("subject_checks", {}).get("math")
     if not spec or not (spec.get("expression") or spec.get("select")):
         return [_check("M01", "fail", "matemáticas item without subject_checks.math expression or select")], False
@@ -305,7 +349,7 @@ def check_math(item: dict[str, Any]) -> tuple[list[Check], bool]:
         # 1.7.1: generators often write "₡ 4 305" in every option and leave "unit" empty. One shared unit on all
         # options is unambiguous; mixed or partial units still fail below. The key must still equal one option.
         try:
-            shared = {parse_quantity(o.get("text", ""))[1] for o in item.get("options", [])}
+            shared = {option_value(o.get("text", ""))[1] for o in item.get("options", [])}
         except ValueError:
             shared = set()
         if len(shared) == 1:
@@ -314,10 +358,10 @@ def check_math(item: dict[str, Any]) -> tuple[list[Check], bool]:
     values: dict[str, Fraction] = {}
     for opt in item.get("options", []):
         try:
-            value, opt_unit = parse_quantity(opt.get("text", ""))
+            value, opt_unit = option_value(opt.get("text", ""))
         except AmbiguousNumberError as exc:
             return [_check("M02", "fail", f"option {opt.get('label')}: {exc}")], False
-        except ValueError:
+        except (ValueError, ZeroDivisionError):
             return [_check("M02", "fail", f"option {opt.get('label')} is not a number with optional unit")], False
         if opt_unit != unit:
             return [_check("M02", "fail", f"option {opt.get('label')} unit {opt_unit!r} != expected {unit!r}")], False
@@ -498,6 +542,8 @@ def check_item(item: dict[str, Any], records: dict[str, dict[str, Any]], bank: l
                facts: list[str] | None = None, option_count: int | None = None, validator: Any = None) -> dict[str, Any]:
     """Run every applicable deterministic check and return a ValidationResult dict."""
     checks: list[Check] = []
+    if item.get("subject") == "matematicas":
+        apply_spec_unit(item)  # before L02/M02 read the options
     checks += check_schema(item, validator)
     checks += check_options_and_key(item, option_count)
     checks += check_lengths_and_stimulus(item)
